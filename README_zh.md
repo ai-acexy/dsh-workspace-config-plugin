@@ -26,12 +26,33 @@
 
 ## 安装
 
-适用于 DSH `0.4.0-rc.1` 的本地 Web 工作区和 `standard` 预设。确保终端可运行 `dsh` 和 `pnpm`。每个 Web Profile 只需安装一次。
+适用于 DSH `0.4.0-rc.1` 的本地 Web 工作区和 `standard` 预设。先用 `node -v` 检查版本，DSH 要求 Node.js `^24.22.3 || >=26.13.1`。
+
+以下两种方式任选其一。每个 Web Profile 只需安装一次，之后只需执行启动命令。已安装的用户可直接查看[升级](#升级)或[卸载](#卸载)。
+
+### 使用 npx
+
+DSH 安装插件时会调用 pnpm。第一条命令通过 `npx` 临时提供 `pnpm` 和 `dsh`，无需全局安装。以后启动 Web 时也要使用 `npx`。
 
 ```sh
+# Install once
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
+
+# Start DSH Web
+npx -y @deepseek-ai/dsh@0.4.0-rc.1 web
+```
+
+### 终端已能运行 dsh 和 pnpm
+
+```sh
+# Install once
 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
+
+# Start DSH Web
 dsh web
 ```
+
+### 首次对话
 
 在 DSH Web 中打开项目根目录。首次授权或配置变更后，请确认 `/workspace-config` 显示 `ready` 再发送首条消息，以免使用全局默认配置。
 
@@ -90,5 +111,39 @@ dsh web
 | `/workspace-config` | 查看模型来源和 MCP 状态 |
 | `/workspace-config enable` | 重新申请授权或重连异常服务 |
 | `/workspace-config revoke` | 撤销整个工作区的信任，恢复全局 MCP 设置。已有对话保留原模型 |
+
+## 升级
+
+先确认[最新版本](https://github.com/ai-acexy/dsh-workspace-config-plugin/releases/latest)支持当前的 DSH 版本。任选下方一条命令执行，然后重启 DSH Web。
+
+**使用 npx**
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
+```
+
+**终端已能运行 dsh 和 pnpm**
+
+```sh
+dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
+```
+
+## 卸载
+
+卸载会影响当前 Web Profile 下的所有工作区，项目里的 `.dsh/cordis.patch.yml` 会保留。如需撤销已保存的授权，请在卸载前进入各个已信任的工作区，分别执行 `/workspace-config revoke`。
+
+任选下方一条命令执行，然后重启 DSH Web。
+
+**使用 npx**
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
+
+**终端已能运行 dsh 和 pnpm**
+
+```sh
+dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
 
 [Apache-2.0](LICENSE)

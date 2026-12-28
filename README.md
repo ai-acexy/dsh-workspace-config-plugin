@@ -26,12 +26,33 @@ Suppose the global default is Flash and three servers are enabled. Project A use
 
 ## Install
 
-Use DSH `0.4.0-rc.1` with a local Web workspace and the `standard` preset. Make sure `dsh` and `pnpm` are on your PATH. Install once per Web profile.
+Use DSH `0.4.0-rc.1` with a local Web workspace and the `standard` preset. Check `node -v` first. DSH requires Node.js `^24.22.3 || >=26.13.1`.
+
+Choose one method. Install once per Web profile, then use only the startup command. See [Upgrade](#upgrade) or [Uninstall](#uninstall) to manage an existing installation.
+
+### With npx
+
+DSH uses pnpm to install plugins. The first command makes both `pnpm` and `dsh` available for that invocation without a global install. Use `npx` again to start Web.
 
 ```sh
+# Install once
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
+
+# Start DSH Web
+npx -y @deepseek-ai/dsh@0.4.0-rc.1 web
+```
+
+### With dsh and pnpm on PATH
+
+```sh
+# Install once
 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
+
+# Start DSH Web
 dsh web
 ```
+
+### First chat
 
 Open the project root in DSH Web. On first approval or after configuration changes, wait for `/workspace-config` to show `ready` before sending the first message. Otherwise, DSH may use the global defaults.
 
@@ -90,5 +111,39 @@ Programs run from the project root. By default, the plugin searches `$DSH_HOME/b
 | `/workspace-config` | Check the model source and MCP status. |
 | `/workspace-config enable` | Retry approval or reconnect failed servers. |
 | `/workspace-config revoke` | Revoke trust for the entire workspace and restore global MCP settings. Existing chats keep their models. |
+
+## Upgrade
+
+Check that the [latest release](https://github.com/ai-acexy/dsh-workspace-config-plugin/releases/latest) supports your DSH version. Run one of the following commands, then restart DSH Web.
+
+**With npx**
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
+```
+
+**With dsh and pnpm on PATH**
+
+```sh
+dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
+```
+
+## Uninstall
+
+Removing the plugin affects all workspaces in this Web profile and leaves each project's `.dsh/cordis.patch.yml` intact. To revoke saved approvals, run `/workspace-config revoke` in each trusted workspace before uninstalling.
+
+Run one of the following commands, then restart DSH Web.
+
+**With npx**
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
+
+**With dsh and pnpm on PATH**
+
+```sh
+dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
 
 [Apache-2.0](https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/LICENSE)
