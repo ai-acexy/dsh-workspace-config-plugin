@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import test from 'node:test'
+import { apply } from '../dist/index.js'
+
+async function harness(t, debug = false) {
+  await mkdir('.cache', { recursive: true })
+  const root = await mkdtemp(join(process.cwd(), '.cache', 'agent-'))
+  await mkdir(join(root, '.dsh'))
+  const file = join(root, '.dsh', 'cordis.patch.yml')
+  await writeFile(file, `
+- id: mcp-manager
+  config:
+    servers:
+      shared: {transport: stdio, command: synthetic-marker}
+`)
+  const events = new Map()
+  const warnings = []
+  const agents = new Map()
+  const owners = new Map()
+  const inherited = [{ name: 'shared', configured: true }]
+  let cleanup
+  let command
+  const ctx = {
+    on: (name, callback) => events.set(name, callback),
+    effect: setup => { cleanup = setup() },
+    get: () => undefined,
+    agents: { get: id => agents.get(id), list: () => [...agents.values()] },
+    commands: { register: definition => { command = definition } },
+    logger: { warn: text => warnings.push(text) },
+    workspaceRegistry: {
+      resolveBySession: id => owners.get(id),
+      environments: { mainDirectory: () => root },
+    },
+    mcpManager: { list: () => inherited },
+  }
+  function create(id, header = {}, host = 'local') {
+    const agent = {
+      session: { id, header: { cwd: root, ...header } },
+      ctx: { get: () => ({ currentHost: () => ({ kind: host }) }), effect: () => {} },
+    }
+    agents.set(id, agent)
+    return agent
+  }
+  const existing = create('existing')
+  const trace = t.mock.method(console, 'info', () => {})
+  apply(ctx, { debug })
+  t.after(cleanup)
+  return {
+    root, file, existing, create, inherited, warnings, trace,
+    emit: (event, payload, next) => events.get(event)(payload, next),
+    attach: id => owners.set(id, { id: 'workspace', defaultEnvironmentId: 'environment' }),
+    inspect: agent => command.handler({ agent }),
+    unload: cleanup,
+  }
+}
+
+test('creation finishes before attachment and does not hold up a step', async t => {
+  const h = await harness(t, true)
+  const agent = h.create('synthetic-session')
+  assert.equal(h.emit('agent/created', { agent }), undefined)
+  assert.match((await h.inspect(agent)).text, /pending-attachment/)
+  h.attach(agent.session.id)
+  h.emit('domain/changed', { domain: 'workspace' })
+  assert.equal(await h.emit('agent/pre-step', { agent }, async () => 'continued'), 'continued')
+  assert.match((await h.inspect(agent)).text, /replace=1/)
+  h.inherited.length = 0
+  h.emit('mcp-manager/status')
+  assert.match((await h.inspect(agent)).text, /add=1/)
+  const logs = JSON.stringify([h.warnings, h.trace.mock.calls.map(call => call.arguments)])
+  assert.ok(!logs.includes(h.root))
+  assert.doesNotMatch(logs, /synthetic-marker|synthetic-session|shared/)
+})
+
+test('reload deduplicates live agents and ignores replaced or disposed objects', async t => {
+  const h = await harness(t, true)
+  const agent = h.existing
+  h.emit('agent/created', { agent })
+  h.attach(agent.session.id)
+  const pending = h.inspect(agent)
+  const replacement = h.create(agent.session.id)
+  h.emit('agent/created', { agent: replacement })
+  assert.equal((await pending).kind, 'error')
+  h.emit('agent/disposed', { agent })
+  assert.match((await h.inspect(replacement)).text, /replace=1/)
+  assert.equal(h.trace.mock.calls.filter(call => call.arguments[0].endsWith(' created')).length, 2)
+  await h.unload()
+  assert.equal((await h.inspect(replacement)).kind, 'error')
+})
+
+test('skip unrelated or ineligible sessions and keep diagnostics private', async t => {
+  const h = await harness(t)
+  for (const [reason, header, host] of [
+    ['ineligible', { origin: 'subagent' }], ['ineligible', { origin: 'side' }],
+    ['root-mismatch', { cwd: h.root + '-sibling' }], ['remote', {}, 'remote'],
+  ]) {
+    const agent = h.create(reason, header, host)
+    h.attach(reason)
+    h.emit('agent/created', { agent })
+    assert.match((await h.inspect(agent)).text, new RegExp(reason))
+  }
+  h.attach('existing')
+  await writeFile(h.file, '!!js synthetic-marker')
+  assert.match((await h.inspect(h.existing)).text, /inspection-failed/)
+  assert.doesNotMatch(h.warnings.join(' '), /synthetic-marker/)
+  assert.equal(h.trace.mock.calls.length, 0)
+})

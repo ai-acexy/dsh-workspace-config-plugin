@@ -1,0 +1,3 @@
+- insert:
+    - id: workspace-config
+      name: '@acexy/dsh-workspace-config-plugin'

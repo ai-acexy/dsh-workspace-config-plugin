@@ -1,0 +1,68 @@
+{
+  "name": "@acexy/dsh-workspace-config-plugin",
+  "version": "0.4.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "description": "Set per-workspace default models and isolated MCP servers in DSH Web with persistent workspace trust.",
+  "author": "Acexy",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai-acexy/dsh-workspace-config-plugin.git"
+  },
+  "homepage": "https://github.com/ai-acexy/dsh-workspace-config-plugin#readme",
+  "bugs": "https://github.com/ai-acexy/dsh-workspace-config-plugin/issues",
+  "keywords": ["deepseek", "dsh", "dsh-plugin", "workspace", "mcp"],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:web": "npm run build && node test/web.mjs",
+    "test:integration": "npm run build && node test/web.mjs --check",
+    "test:package": "npm run build && node test/web.mjs --check --package"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-agent": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-agent-preset-registry": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-commands": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-exec-host-policy": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-mcp-client": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-mcp-manager": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-scope": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-workspace": "0.4.0-rc.1"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
+    "@modelcontextprotocol/server": "2.2.0",
+    "@types/node": "^26.0.0",
+    "typescript": "7.1.2"
+  }
+}

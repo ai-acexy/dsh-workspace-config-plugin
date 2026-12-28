@@ -1,0 +1,76 @@
+name: Project checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        required: true
+        type: string
+    outputs:
+      registry_state:
+        value: ${{ jobs.package.outputs.registry_state }}
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      registry_state: ${{ steps.inspect.outputs.state }}
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.15.1'
+          package-manager-cache: false
+      - &test
+        name: Type check, build and test
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+      - name: Install, upgrade, remove and reinstall in an isolated DSH Web profile
+        run: npm exec --yes --package=pnpm@11.19.0 -- npm run test:package
+      - name: Check the distribution archive
+        run: |
+          file="$(npm pack --ignore-scripts --silent)"
+          node .github/scripts/release.mjs check
+          cmp "$file" .cache/workspace-proof-*/"$file"
+      - name: Compare the release with npm
+        if: inputs.release_tag != ''
+        id: inspect
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          state="$(node .github/scripts/release.mjs inspect "$RELEASE_TAG")"
+          echo "Registry state: $state"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
+        with:
+          name: npm-${{ github.sha }}
+          path: acexy-dsh-workspace-config-plugin-*.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  compatibility:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - *test
+      - name: Exercise workspace settings across DSH Web restarts
+        run: npm run test:integration

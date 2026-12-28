@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { pathToFileURL } from 'node:url'
+
+const registry = 'https://registry.npmjs.org/'
+const name = '@acexy/dsh-workspace-config-plugin'
+const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const integrity = data => 'sha512-' + createHash('sha512').update(data).digest('base64')
+
+export function checkVersion(manifest, tag) {
+  assert.equal(manifest.name, name)
+  assert.match(manifest.version, stable)
+  assert.equal(tag, 'v' + manifest.version)
+  assert.equal(manifest.engines.dsh, manifest.devDependencies['@deepseek-ai/dsh'])
+  assert.equal(manifest.version.split('.').slice(0, 2).join('.'), manifest.engines.dsh.split('.').slice(0, 2).join('.'))
+  assert.equal(manifest.publishConfig.access, 'public')
+  assert.equal(manifest.publishConfig.registry, registry)
+  assert.ok(!manifest.private)
+}
+
+function readPackage(tag) {
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+  const { version } = manifest
+  checkVersion(manifest, tag ?? 'v' + version)
+  if (tag) assert.ok(readFileSync('.github/releases/' + tag + '.md', 'utf8').trim())
+  const file = './acexy-dsh-workspace-config-plugin-' + version + '.tgz'
+  const list = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n')
+  const required = ['package.json', 'cordis.patch.yml', 'dist/index.js', 'dist/index.d.ts',
+    'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png']
+  for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
+  for (const entry of list) {
+    assert.ok(entry.startsWith('package/') &&
+      (required.includes(entry.slice(8)) || /^package\/dist\/[\w-]+(?:\.js|\.d\.ts)$/.test(entry)), entry)
+  }
+  const packed = execFileSync('tar', ['-xOzf', file, 'package/package.json'], { encoding: 'utf8' })
+  assert.deepEqual(JSON.parse(packed), manifest)
+  return { version, file, integrity: integrity(readFileSync(file)) }
+}
+
+export function registryState(pkg, metadata) {
+  assert.equal(metadata.name, name)
+  const latest = metadata['dist-tags'].latest
+  assert.match(latest, stable)
+  const current = latest.split('.').map(Number)
+  const target = pkg.version.split('.').map(Number)
+  const index = current.findIndex((value, i) => value !== target[i])
+  assert.ok(index === -1 || current[index] < target[index], 'Refusing to downgrade latest')
+  const existing = metadata.versions[pkg.version]
+  if (!existing) {
+    assert.notEqual(latest, pkg.version, 'Inconsistent npm metadata')
+    return 'missing'
+  }
+  assert.equal(existing.dist.integrity, pkg.integrity, 'Published archive differs from this build')
+  return latest === pkg.version ? 'published' : 'pending'
+}
+
+async function request(url) {
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30000) })
+  if (!response.ok) throw new Error('npm registry HTTP ' + response.status)
+  return response
+}
+
+async function inspect(pkg) {
+  const metadata = await (await request(registry + name.replace('/', '%2f'))).json()
+  const state = registryState(pkg, metadata)
+  if (state === 'published') {
+    const url = new URL(metadata.versions[pkg.version].dist.tarball)
+    assert.equal(url.origin, new URL(registry).origin)
+    const bytes = await (await request(url)).arrayBuffer()
+    assert.equal(integrity(Buffer.from(bytes)), pkg.integrity, 'Downloaded archive differs from this build')
+  }
+  return state
+}
+
+async function main([mode, tag]) {
+  assert.ok(['check', 'inspect', 'publish'].includes(mode))
+  if (mode !== 'check') assert.ok(tag)
+  const pkg = readPackage(tag)
+  if (mode === 'check') return console.log(pkg.file, pkg.integrity)
+  const state = await inspect(pkg)
+  if (mode === 'inspect') {
+    assert.notEqual(state, 'pending', 'Version exists but latest does not point to it')
+    return console.log(state)
+  }
+  if (state === 'published') return
+  if (state === 'missing') {
+    assert.equal(integrity(readFileSync(pkg.file)), pkg.integrity)
+    execFileSync('npm', ['publish', pkg.file, '--access=public', '--provenance', '--tag=latest',
+      '--ignore-scripts', '--registry=' + registry], { stdio: 'inherit', timeout: 180000 })
+  }
+  for (let i = 0; i < 36; i++) {
+    await sleep(10000)
+    if (await inspect(pkg) === 'published') return
+  }
+  throw new Error('Timed out waiting for npm to serve the verified archive')
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.slice(2))
+}
