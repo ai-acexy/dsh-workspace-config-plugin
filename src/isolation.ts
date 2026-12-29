@@ -1,10 +1,12 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { McpConnectionStatusHandle } from '@deepseek-ai/dsh-mcp-client'
-import { scopeOf } from '@deepseek-ai/dsh-scope'
+import { bindScopeParent, scopeOf } from '@deepseek-ai/dsh-scope'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 
-const resourceTools = new Set(['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'])
+export const resourceTools: ReadonlySet<string> = new Set([
+  'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource',
+])
 
 export function isMcpTool(name: string): boolean {
   return name.startsWith('mcp__') || resourceTools.has(name)
@@ -27,7 +29,8 @@ export function filterCatalog(text: string, hidden: ReadonlySet<string>): string
   }
 }
 
-export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid = () => true) {
+export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid: () => boolean,
+  restricted: () => void) {
   const ctx = agent.ctx
   if (scopeOf(ctx) !== agent || !names.size) throw new Error('Invalid MCP isolation scope')
   const replacements = new Map<string, McpConnectionStatusHandle>()
@@ -35,43 +38,63 @@ export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid =
   const serverOf = (tool: string) => prefixes.find(item => tool.startsWith(item.prefix))?.name
   const connected = (name: string) => {
     const handle = replacements.get(name)
-    return handle?.current().state === 'connected' && valid() ? handle : undefined
+    return handle?.current().state === 'connected' ? handle : undefined
   }
 
-  const blocked = new Set<string>()
-  const releases: Array<() => void> = []
+  // A read-only child sees the Agent's own registrations as inherited. DSH
+  // applies the Agent's restrictions to those lookups, including late changes.
+  const inherited = {}
+  bindScopeParent(inherited, agent)
+  const admitted = (name: string) => ctx.tools.getRegistration(name, inherited) === ctx.tools.getRegistration(name, agent)
+  const blocked = new Map<string, () => void>()
   let checking = false
   function clearRestrictions() {
-    for (const release of releases.splice(0)) release()
+    for (const release of blocked.values()) release()
     blocked.clear()
   }
   function refresh() {
     if (checking) return
-    const deny = ctx.tools.getAll(agent).map(tool => tool.name)
-      .filter(tool => serverOf(tool) && !blocked.has(tool) && ctx.tools.getRegistration(tool))
-    if (!deny.length) return
-    // restrict() emits tools/change synchronously.
-    for (const tool of deny) blocked.add(tool)
-    releases.push(ctx.tools.restrict({ deny }))
+    checking = true
+    try {
+      for (const { name } of ctx.tools.getAll(agent)) {
+        const server = serverOf(name)
+        if (!server && !resourceTools.has(name)) continue
+        const global = ctx.tools.getRegistration(name)
+        const local = ctx.tools.getRegistration(name, agent)
+        if (local && local !== global) {
+          // The local definition already shadows the global one. Lift only our
+          // own deny while it does, so the inherited lookup measures Host policy.
+          blocked.get(name)?.()
+          blocked.delete(name)
+          if (!admitted(name)) restricted()
+        } else if (server && global && !blocked.has(name)) {
+          blocked.set(name, ctx.tools.restrict({ deny: [name] }))
+        }
+      }
+    } finally {
+      checking = false
+    }
   }
 
   // Keep the inherited block alive independently of the replacement client.
   const dispose = ctx.effect(function* () {
     yield ctx.tools.guard(call => {
       const name = serverOf(call.name)
-      if (name && (!call.definition || !connected(name)?.registers(call.definition))) {
+      if (name && (!call.definition || !valid() || !admitted(call.name) || !connected(name)?.registers(call.definition))) {
         return 'Workspace MCP tool unavailable'
       }
+      if (!resourceTools.has(call.name)) return
+      if (!admitted(call.name)) return 'Workspace MCP resource unavailable'
       const args = call.arguments
-      if (resourceTools.has(call.name) && args && typeof args === 'object' && 'server' in args &&
-          typeof args.server === 'string' && names.has(args.server) && !connected(args.server)) {
+      if (args && typeof args === 'object' && 'server' in args &&
+          typeof args.server === 'string' && names.has(args.server) && (!valid() || !connected(args.server))) {
         return 'Workspace MCP resource unavailable'
       }
     })
     yield ctx.on('system-prompt/assemble', async (_, context, next) => {
       const result = await next()
       if (context.scope !== agent) return result
-      const hidden = new Set([...names].filter(name => !connected(name)))
+      const hidden = valid() ? new Set([...names].filter(name => !connected(name))) : names
       for (const section of result.sections) {
         if (section.name === 'mcp-resource-servers') section.text = filterCatalog(section.text, hidden)
         if (section.name.startsWith('mcp:') && hidden.has(section.name.slice(4).replace(/:tools$/, ''))) {
@@ -104,5 +127,21 @@ export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid =
       replacements.set(name, status)
     },
     ready(name: string) { return !!connected(name) },
+    toolNames() {
+      const result = new Map<string, string[]>()
+      // Only advertise definitions owned by this Agent's live replacement.
+      for (const tool of ctx.tools.getAll(agent)) {
+        const name = serverOf(tool.name)
+        if (!name) continue
+        const handle = replacements.get(name)
+        if (handle?.current().state !== 'connected' || !handle.registers(tool) || !admitted(tool.name)) continue
+        const local = tool.name.slice(('mcp__' + name + '__').length)
+        if (!/^[\w.-]+$/.test(local)) continue
+        const names = result.get(name) ?? []
+        names.push(local)
+        result.set(name, names)
+      }
+      return result
+    },
   }
 }

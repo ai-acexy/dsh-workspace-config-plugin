@@ -10,9 +10,10 @@ import { activate } from '../../dist/activation.js'
 import { readSnapshot } from '../../dist/config.js'
 import { modelCalls, proofRoot, routes } from './web.mjs'
 
-export const inject = ['agents', 'agentPresets', 'commands', 'mcpManager', 'workspaceRegistry', 'tools', 'agentDefaultModel']
+export const inject = ['agents', 'agentPresets', 'commands', 'mcpManager', 'workspaceRegistry', 'tools',
+  'agentDefaultModel', 'clientModules']
 
-export async function apply(ctx) {
+export async function apply(ctx, { profileName }) {
   const root = proofRoot(ctx)
   const handles = new Set()
   let stage = 'startup'
@@ -23,7 +24,7 @@ export async function apply(ctx) {
       frame.match(/dsh-[\w-]+\/lib\/[\w-]+\.(?:js|mjs):\d+/)?.[0]).filter(Boolean)
     console.info('CHECK agent-error ' + stage + ' ' + error.name + ' ' + error.code + ' ' + frames?.join(' '))
   })
-  async function create(id, preset = 'standard', previous, restricted = false) {
+  async function create(id, preset = 'standard', previous, deny = []) {
     const cwd = join(root, id)
     const [owner] = await ctx.workspaceRegistry.findByMainDirectory(cwd)
     const options = {
@@ -31,7 +32,7 @@ export async function apply(ctx) {
       async setup(scope) {
         installModelSelection(scope)
         await ctx.agentPresets.mount(scope, preset)
-        if (restricted) scope.tools.restrict({ deny: ['mcp__shared__host_only'] })
+        if (deny.length) scope.tools.restrict({ deny })
       },
     }
     const handle = previous
@@ -46,6 +47,11 @@ export async function apply(ctx) {
     const response = await ctx.commands.execute(agent, '/' + name, [], signal)
     assert.equal(response?.result.kind, 'success')
     return response.result.text
+  }
+
+  function panel({ agent }, action, target, reviewId) {
+    const workspace = ctx.workspaceRegistry.resolveBySession(agent.session.id)
+    return ctx.get('workspaceConfig').operate(agent, workspace.id, action, signal, target, reviewId)
   }
 
   async function request({ agent }) {
@@ -113,6 +119,18 @@ export async function apply(ctx) {
   }
 
   async function run() {
+    step('profile-' + profileName)
+    const profile = ctx.get('profileContext')
+    assert.equal(profile.name, profileName)
+    assert.equal(profile.dir, join(root, 'home/.dsh/profiles', profileName))
+    const plugin = '@acexy/dsh-workspace-config-plugin'
+    assert.ok(profile.startedBundles.includes(plugin))
+    const client = ctx.clientModules.graph().entries.find(entry => entry.id === plugin)
+    assert.ok(client?.immediately)
+    const bundle = await ctx.clientModules.fetchBundle(new Request(new URL(client.url, 'http://127.0.0.1/')))
+    assert.equal(bundle.status, 200)
+    assert.ok((await bundle.text()).includes('/workspace-config'))
+    assert.ok(ctx.get('workspaceConfig'))
     for (let i = 0; i < 100; i++) {
       if (ctx.workspaceRegistry.list().length >= 6 && ctx.mcpManager.list().length >= 2) break
       await delay(100)
@@ -120,25 +138,91 @@ export async function apply(ctx) {
     await ctx.mcpManager.whenSettled(signal)
     const hostDefault = ctx.agentDefaultModel.currentSelection()
     const restart = existsSync(join(root, 'restart'))
-    step(restart ? 'automatic-restart' : 'auto-activate')
+    step(restart ? 'approval-after-restart' : 'approval-before-launch')
     const a = await create('A')
     const b = await create('B')
     const c = await create('C')
     const a2 = await create('A')
     const d = await create('D')
+    const snapshot = handle => ctx.get('workspaceConfig').preview(handle.agent)
+    async function decide(handle, action = 'once') {
+      await waitFor(() => snapshot(handle)?.review)
+      return panel(handle, action, undefined, snapshot(handle).review.id)
+    }
+    const decisions = join(profile.dir, 'workspace-config')
+    assert.equal(existsSync(decisions), restart)
+    if (!restart) {
+      await waitFor(() => snapshot(a)?.review && snapshot(a2)?.review)
+      const initial = snapshot(a).review
+      assert.deepEqual(initial.items.map(item => [item.name, item.action]), [['shared', 'replace'], ['extra', 'add']])
+      assert.equal(initial.root, join(root, 'A'))
+      assert.equal(initial.items[0].executable, join(root, 'home/.dsh/bin/proof-mcp'))
+      assert.deepEqual(initial.items[0].args, ['A'])
+      assert.equal(await decide(a, 'later'), 'deferred')
+      assert.ok(snapshot(a).review.deferred)
+      assert.match(await panel(a, 'always', undefined, initial.id), /changed/)
+      assert.match(await panel(a2, 'always', undefined, snapshot(a).review.id), /changed/)
+      assert.match(await command(a, 'workspace reload'), /pending/)
+      assert.ok(snapshot(a).review.deferred)
+      const deferredTools = await request(a)
+      assert.ok(deferredTools.includes('mcp__shared__host_only') && !deferredTools.includes('mcp__extra__ping'))
+      assert.ok(snapshot(a).review.deferred)
+      assert.ok(!(await request(a2)).includes('mcp__extra__ping'))
+      assert.deepEqual(routes.at(-1), ['project-proof', 'model-A', 'high'])
+      assert.ok(!existsSync(join(root, 'A/.proof-started')))
+      assert.match(await decide(a), /ready connected=2/)
+      assert.ok(existsSync(join(root, 'A/.proof-started')))
+      step('approval-survives-formatting')
+      await appendFile(join(root, 'A/.dsh/cordis.patch.yml'), '\n')
+      assert.match(await command(a, 'workspace reload'), /ready connected=2/)
+      assert.match(await command(a2, 'workspace reload'), /pending/)
+      assert.ok(snapshot(a2).review && !existsSync(decisions))
+      const sibling = await create('A')
+      await waitFor(() => snapshot(sibling)?.review)
+      assert.match(await decide(a2, 'always'), /ready connected=2/)
+      await waitFor(() => snapshot(sibling)?.summary.includes('ready connected=2'))
+      assert.equal(snapshot(sibling).review, undefined)
+      assert.ok(existsSync(decisions))
+    } else {
+      step('profile-pause-after-restart')
+      await waitFor(() => snapshot(d)?.paused)
+      assert.notEqual(d.agent.model.current()?.model, 'model-D')
+      assert.match(await panel(d, 'enable'), /ready/)
+    }
     const ping = 'mcp__shared__ping'
     const extra = 'mcp__extra__ping'
     const visible = (handle, name) => !!ctx.tools.getRegistration(name, handle.agent)
     await waitFor(() => visible(a, extra) && visible(a2, extra) && !visible(b, ping))
     await Promise.all([a, a2, b].map(handle => handle.agent.whenIdle()))
     await waitFor(() => d.agent.model.current()?.model === 'model-D')
-    const preview = handle => ctx.commands.list(handle.agent).find(cmd => cmd.name === 'workspace-config')?.description
+    const preview = handle => snapshot(handle)?.summary
+    const tools = (handle, name) => snapshot(handle).services.find(item => item.name === name)?.tools
     step('blank-session-preview')
     console.info('CHECK previews ' + [a, b, c].map(preview).join(' | '))
     await waitFor(() => preview(a)?.includes('ready connected=2') && preview(b)?.includes('disabled=1') &&
       preview(c)?.includes('defaults'))
+    const commands = ctx.commands.list(a.agent)
+    assert.equal(commands.find(item => item.name === 'workspace')?.description, 'Workspace settings')
+    assert.equal(commands.find(item => item.name === 'workspace').input.hint, '[reload]')
+    assert.ok(!commands.some(item => item.name === 'workspace-config'))
+    for (const action of ['enable', 'disable', 'revoke', 'retry', 'retry shared']) {
+      const { result } = await ctx.commands.execute(a.agent, '/workspace ' + action, [], signal)
+      assert.equal(result.kind, 'error')
+      assert.equal(result.text, 'Usage: /workspace [reload]')
+    }
+    assert.equal(snapshot(a).paused, false)
+    assert.ok(snapshot(a).workspaceId)
+    assert.ok(snapshot(d).workspaceId)
+    assert.equal(snapshot(c).workspaceId, undefined)
+    assert.match(await ctx.get('workspaceConfig').operate(a.agent, snapshot(b).workspaceId, 'disable', signal), /unavailable/)
+    assert.deepEqual(tools(a, 'shared').sort(), ['disconnect', 'ping'])
+    assert.deepEqual(tools(a, 'extra').sort(), ['disconnect', 'ping'])
+    assert.equal(tools(a, 'common'), undefined)
+    assert.deepEqual(tools(b, 'shared'), [])
+    assert.deepEqual(snapshot(c).services, [])
+    assert.deepEqual(snapshot(d).services, [])
     for (const [handle, pattern] of [[a, /ready connected=2/], [b, /ready connected=0 disabled=1/], [c, /defaults/]]) {
-      const status = await command(handle, 'workspace-config')
+      const status = await command(handle, 'workspace')
       console.info('CHECK ' + status)
       assert.match(status, pattern)
       assert.match(status, /common  inherited/)
@@ -147,16 +231,19 @@ export async function apply(ctx) {
     }
     step('model-only')
     const hostRoute = ['workspace-proof', 'workspace-proof', undefined]
-    assert.match(await command(d, 'workspace-config'), /ready connected=0 disabled=0 model=workspace/)
+    assert.match(await command(d, 'workspace'), /ready connected=0 disabled=0 model=workspace/)
     assert.ok((await request(d)).includes(ping))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-D', 'high'])
-    assert.match(await command(a, 'workspace-config'), /model=workspace/)
+    assert.match(await command(a, 'workspace'), /model=workspace/)
     await request(c)
     assert.deepEqual(routes.at(-1), hostRoute)
     assert.deepEqual(ctx.agentDefaultModel.currentSelection(), hostDefault)
     step('workspace-mcp-npx-env')
     const directory = join(root, 'E')
     const e = await create('E')
+    await waitFor(() => snapshot(e)?.review)
+    assert.deepEqual(snapshot(e).review.items[0].envNames, ['EXAMPLE_MODE'])
+    assert.doesNotMatch(JSON.stringify(snapshot(e)), /synthetic-private-value/)
     if (!restart) {
       step('model-before-mcp-ready')
       await waitFor(() => e.agent.model.current()?.model === 'model-A')
@@ -164,6 +251,8 @@ export async function apply(ctx) {
       await writeFile(join(directory, 'allow-connection'), '')
     }
     const e2 = await create('E')
+    assert.match(await decide(e), /ready connected=1/)
+    assert.match(await decide(e2), /ready connected=1/)
     await waitFor(() => [e, e2].every(handle => preview(handle)?.includes('ready connected=1')))
     assert.equal(new Set([await call(e, ping), await call(e2, ping), await call(c, ping), 'blocked']).size, 4)
     assert.ok(!(await request(e)).includes('mcp__shared__host_only'))
@@ -173,8 +262,9 @@ export async function apply(ctx) {
       const content = await readFile(file, 'utf8')
       await writeFile(file, content.replace('synthetic-private-value', 'changed-private-value'))
       assert.equal(await call(e, ping), 'blocked')
+      assert.match(await command(e, 'workspace reload'), /pending/)
+      assert.doesNotMatch(JSON.stringify(snapshot(e)), /changed-private-value/)
     }
-    assert.ok(!existsSync(join(root, 'home/.dsh/profiles/web/workspace-config')))
     const remembered = { provider: 'project-proof', model: 'model-D', reasoningEffort: 'high' }
     const memoryRoot = join(root, 'G')
     if (!restart) {
@@ -188,6 +278,12 @@ export async function apply(ctx) {
       await waitFor(() => existsSync(join(memoryRoot, '.dsh/cordis.patch.yml')))
       assert.deepEqual((await readSnapshot(memoryRoot)).model, remembered)
       assert.ok(!existsSync(join(root, 'C/.dsh')))
+      step('profile-pause-before-restart')
+      assert.ok(existsSync(decisions))
+      assert.equal(await panel(d, 'disable'), 'revoked')
+      assert.ok(existsSync(decisions))
+      const other = profileName === 'desktop' ? 'web' : 'desktop'
+      assert.ok(!existsSync(join(profile.home, 'profiles', other, 'workspace-config')))
       return
     }
     step('model-sync-after-restart')
@@ -199,23 +295,23 @@ export async function apply(ctx) {
     step('model-sync-rapid-changes')
     g.agent.model.select({ ...remembered, model: 'model-A' })
     g.agent.model.select({ provider: 'workspace-proof', model: 'workspace-proof' })
-    await command(g, 'workspace-config')
+    await command(g, 'workspace')
     assert.deepEqual((await readSnapshot(memoryRoot)).model, { provider: 'workspace-proof', model: 'workspace-proof' })
-    await command(g, 'workspace-config revoke')
+    await panel(g, 'disable')
     g.agent.model.select(remembered)
-    await command(g, 'workspace-config')
+    await command(g, 'workspace')
     assert.equal((await readSnapshot(memoryRoot)).model.model, 'workspace-proof')
     step('model-sync-preserve-mcp')
     const bPath = join(root, 'B/.dsh/cordis.patch.yml')
     const bSource = await readFile(bPath, 'utf8')
     b.agent.model.select(remembered)
-    await command(b, 'workspace-config')
+    await command(b, 'workspace')
     const bSaved = await readSnapshot(join(root, 'B'))
     assert.deepEqual(bSaved.model, remembered)
     assert.deepEqual(JSON.parse(await readFile(bPath, 'utf8')).mcp, JSON.parse(bSource).mcp)
     assert.equal(await call(b, ping), 'blocked')
     b.agent.model.select({ provider: 'workspace-proof', model: 'workspace-proof' })
-    await command(b, 'workspace-config')
+    await command(b, 'workspace')
     step('model-sync-invalid-patch')
     const invalidRoot = join(root, 'H')
     const invalidFile = join(invalidRoot, '.dsh/cordis.patch.yml')
@@ -228,57 +324,62 @@ export async function apply(ctx) {
     await waitFor(() => preview(invalid)?.includes('Workspace model not saved'))
     assert.equal(await readFile(invalidFile, 'utf8'), '# preserve this\n- id: agent-default-model\n  config: {provider: project-proof, model: model-A}')
     step('parallel-mcp-startup')
-    assert.match(await command(c, 'workspace-config reload'), /defaults/)
-    assert.match(await command(b, 'workspace-config retry shared'), /No failed project MCP/)
+    assert.match(await command(c, 'workspace reload'), /defaults/)
+    assert.match(await panel(b, 'retry', 'shared'), /No failed project MCP/)
     assert.equal(await call(b, ping), 'blocked')
     const f = await create('F')
+    const loading = decide(f)
     await waitFor(() => visible(f, extra) && preview(f)?.includes('starting'))
     assert.doesNotMatch(preview(f), /timeout/)
     step('mcp-timeout')
     await waitFor(() => preview(f)?.includes('degraded'))
+    assert.match(await loading, /degraded/)
     assert.match(preview(f), /MCP timeout: shared \(2500 ms\)/)
     assert.doesNotMatch(preview(c), /timeout/)
-    const report = await command(f, 'workspace-config')
+    assert.deepEqual(tools(f, 'shared'), [])
+    assert.ok(tools(f, 'extra').includes('ping'))
+    const report = await command(f, 'workspace')
     assert.match(report, /shared  timeout  2500 ms limit  \d+ ms elapsed/)
     assert.match(report, /extra  ready  \d+ ms/)
     assert.match(report, /common  inherited/)
     assert.equal(await call(f, ping), 'blocked')
     assert.match(report, /search  startup failed/)
-    assert.match(report, /Use \/workspace-config retry/)
+    assert.match(report, /Retry failed servers in the Workspace MCP panel/)
     const healthy = await call(f, extra)
     const hostCommon = await call(f, 'mcp__common__ping')
     assert.notEqual(healthy, 'blocked')
     assert.notEqual(hostCommon, 'blocked')
     step('isolated-named-retry')
     await writeFile(join(root, 'F', 'recovered'), '')
-    assert.match(await command(f, 'workspace-config enable'), /already enabled/)
+    assert.match(await panel(f, 'enable'), /already enabled/)
     for (const name of ['extra', 'common', 'missing']) {
-      assert.match(await command(f, 'workspace-config retry ' + name), /No failed project MCP/)
+      assert.match(await panel(f, 'retry', name), /No failed project MCP/)
     }
     assert.equal(await call(f, ping), 'blocked')
-    assert.match(await command(f, 'workspace-config retry shared'), /degraded connected=2/)
+    assert.match(await panel(f, 'retry', 'shared'), /degraded connected=2/)
     assert.doesNotMatch(preview(f), /timeout/)
     assert.match(preview(f), /MCP failed: search/)
+    assert.ok(tools(f, 'shared').includes('ping'))
     const restored = await call(f, ping)
     assert.notEqual(restored, 'blocked')
     assert.equal(await call(f, extra), healthy)
     assert.equal(await call(f, 'mcp__search__ping'), 'blocked')
     step('retry-all-failures')
-    assert.match(await command(f, 'workspace-config retry'), /ready connected=3/)
+    assert.match(await panel(f, 'retry'), /ready connected=3/)
     assert.doesNotMatch(preview(f), /MCP failed/)
     assert.notEqual(await call(f, 'mcp__search__ping'), 'blocked')
     assert.equal(await call(f, extra), healthy)
     assert.equal(await call(f, ping), restored)
     assert.equal(await call(f, 'mcp__common__ping'), hostCommon)
-    assert.match(await command(f, 'workspace-config retry'), /No failed project MCP/)
+    assert.match(await panel(f, 'retry'), /No failed project MCP/)
     step('model-sync-after-retry')
     f.agent.model.select(remembered)
-    await command(f, 'workspace-config')
+    await command(f, 'workspace')
     assert.deepEqual((await readSnapshot(join(root, 'F'))).model, remembered)
     assert.equal(await call(f, extra), healthy)
     assert.equal(await call(f, ping), restored)
     step('explicit-reload')
-    assert.match(await command(f, 'workspace-config reload'), /ready connected=3/)
+    assert.match(await command(f, 'workspace reload'), /ready connected=3/)
     assert.notEqual(await call(f, extra), healthy)
     assert.notEqual(await call(f, ping), restored)
     assert.equal(await call(f, 'mcp__common__ping'), hostCommon)
@@ -302,7 +403,7 @@ export async function apply(ctx) {
     automatic.agent.model.select(choice)
     await request(automatic)
     assert.deepEqual(routes.at(-1), hostRoute)
-    assert.match(await command(automatic, 'workspace-config'), /model=session/)
+    assert.match(await command(automatic, 'workspace'), /model=session/)
     const afterSelection = await readSnapshot(join(root, 'A'))
     assert.deepEqual(afterSelection.model, choice)
     assert.equal(await call(automatic, ping), beforeSelection)
@@ -327,18 +428,59 @@ export async function apply(ctx) {
     preselected.agent.model.select(choice)
     await request(preselected)
     assert.deepEqual(routes.at(-1), hostRoute)
-    assert.match(await command(preselected, 'workspace-config'), /model=session/)
-    await command(d, 'workspace-config revoke')
+    assert.match(await command(preselected, 'workspace'), /model=session/)
+    await panel(d, 'disable')
     const revoked = await create('D')
     await request(revoked)
     assert.deepEqual(routes.at(-1), hostRoute)
     assert.equal(d.agent.model.current().model, 'model-D')
     step('restricted-tools')
     const restricted = await create('B', 'chat')
-    assert.match(await command(restricted, 'workspace-config reload'), /policy/)
-    const limited = await create('A', 'standard', undefined, true)
-    assert.match(await command(limited, 'workspace-config reload'), /restricted tool namespace/)
+    assert.match(await command(restricted, 'workspace reload'), /policy/)
+    const limited = await create('A', 'standard', undefined, ['mcp__shared__host_only'])
+    assert.match(await command(limited, 'workspace reload'), /restricted tool namespace/)
     assert.equal(visible(limited, extra), false)
+    step('restricted-resources')
+    const resources = ['read_mcp_resource', 'list_mcp_resources', 'list_mcp_resource_templates']
+    const limitedResources = await create('A', 'standard', undefined, resources)
+    await limitedResources.agent.whenIdle()
+    for (const name of resources) assert.equal(visible(limitedResources, name), false)
+    const readCommon = handle => call(handle, 'read_mcp_resource', { server: 'common', uri: 'proof://marker' })
+    assert.equal(await readCommon(limitedResources), 'blocked')
+    assert.notEqual(await readCommon(c), 'blocked')
+    // The Agent can be idle before its asynchronous workspace check finishes.
+    await waitFor(() => snapshot(limitedResources)?.phase === 'blocked' &&
+      preview(limitedResources)?.includes('restricted tool namespace'))
+    const limitedNew = await create('A', 'standard', undefined, [extra])
+    await limitedNew.agent.whenIdle()
+    await waitFor(() => snapshot(limitedNew)?.phase === 'blocked' && !visible(limitedNew, extra))
+    assert.equal(await call(limitedNew, extra), 'blocked')
+    assert.equal(await call(limitedNew, ping), 'blocked')
+    step('live-restrictions')
+    for (const name of [ping, extra, 'read_mcp_resource']) {
+      const guarded = await create('A')
+      await waitFor(() => preview(guarded)?.startsWith('ready'))
+      const lift = guarded.agent.ctx.tools.restrict({ deny: [name] })
+      try {
+        assert.equal(await (name === 'read_mcp_resource' ? readCommon(guarded) : call(guarded, name)), 'blocked')
+        await waitFor(() => !visible(guarded, name))
+        assert.equal(snapshot(guarded).phase, 'blocked')
+        assert.deepEqual(snapshot(guarded).services, [])
+      } finally {
+        lift()
+      }
+      assert.match(await command(guarded, 'workspace reload'), /ready connected=2/)
+      await guarded.dispose()
+      handles.delete(guarded)
+    }
+    step('independent-host-restart')
+    const beforeRestart = await call(a, extra)
+    assert.notEqual(beforeRestart, 'blocked')
+    await ctx.mcpManager.restart('common')
+    await ctx.mcpManager.whenSettled(signal)
+    await command(a, 'workspace')
+    await a.agent.whenIdle()
+    assert.equal(await call(a, extra), beforeRestart)
     step('concurrent')
     const [one, two, disabled, inherited] = await Promise.all([a, a2, b, c].map(handle => command(handle)))
     assert.match(one, /^A plan=replace MARKER_A blocked MARKER_A RESOURCE_A visible visible WORKSPACE_FIXTURE_A listed=true common=true$/)
@@ -357,14 +499,23 @@ export async function apply(ctx) {
     const patch = join(root, 'B/.dsh/cordis.patch.yml')
     const original = await readFile(patch)
     await writeFile(patch, '- id: mcp-manager\n  config: {}')
-    assert.match(await command(b, 'workspace-config'), /suspended.*inspection-failed: .*Cordis patch lists are unsupported/)
+    assert.match(await command(b, 'workspace'), /suspended.*inspection-failed: .*Cordis patch lists are unsupported/)
     assert.ok(!(await request(b)).includes('mcp__shared__ping'))
     await writeFile(patch, '{}')
-    await waitFor(async () => (await command(b, 'workspace-config')).includes('defaults'))
+    await waitFor(async () => (await command(b, 'workspace')).includes('defaults'))
     assert.ok((await request(b)).includes('mcp__shared__host_only'))
     await writeFile(patch, original)
-    await waitFor(async () => (await command(b, 'workspace-config')).includes('ready'))
-    assert.match(await command(b, 'workspace-config revoke'), /revoked/)
+    await waitFor(async () => (await command(b, 'workspace')).includes('ready'))
+    step('release-inactive-mask')
+    await writeFile(patch, JSON.stringify({ mcp: { absent: false } }))
+    assert.match(await command(b, 'workspace reload'), /defaults|ready/)
+    assert.equal(await call(b, ping), global)
+    await waitFor(async () => (await command(eager, 'workspace')).includes('defaults'))
+    assert.equal(await call(eager, ping), global)
+    await writeFile(patch, original)
+    await waitFor(async () => (await command(b, 'workspace')).includes('ready'))
+    assert.equal(await call(b, ping), 'blocked')
+    assert.match(await panel(b, 'disable'), /revoked/)
     assert.ok((await request(b)).includes('mcp__shared__host_only'))
     step('disconnect')
     a.agent.model.select(choice)
@@ -380,7 +531,8 @@ export async function apply(ctx) {
     assert.equal(await call(c, ping), global)
     step('explicit-recovery')
     assert.match(preview(a), /MCP disconnected: shared/)
-    assert.match(await command(a, 'workspace-config retry'), /ready connected=2/)
+    assert.deepEqual(tools(a, 'shared'), [])
+    assert.match(await panel(a, 'retry'), /ready connected=2/)
     assert.deepEqual(a.agent.model.current(), modelBefore)
     assert.equal(await call(a, 'read_mcp_resource', { server: 'extra', uri: 'proof://marker' }), extraBefore)
     assert.equal(await call(a, extra), extraBefore)
@@ -407,9 +559,16 @@ export async function apply(ctx) {
     aConfig.mcp.extra.args.push('changed')
     await writeFile(aPatch, JSON.stringify(aConfig))
     assert.equal(await call(a2, ping), 'blocked')
-    await command(a2, 'workspace-config')
+    await command(a2, 'workspace')
+    await waitFor(() => snapshot(a2)?.review)
+    const staleId = snapshot(a2).review.id
+    aConfig.mcp.extra.args.push('updated')
+    await writeFile(aPatch, JSON.stringify(aConfig))
+    assert.match(await panel(a2, 'always', undefined, staleId), /changed/)
+    await waitFor(() => snapshot(a2)?.review?.items.some(item => item.args.includes('updated')))
+    assert.match(await decide(a2, 'always'), /ready connected=2/)
     await waitFor(() => preview(a2)?.includes('ready connected=2') && visible(a2, extra))
-    await command(resumed, 'workspace-config')
+    await command(resumed, 'workspace')
     assert.notEqual(await call(a2, ping), second)
     await waitFor(() => visible(resumed, extra))
     await resumed.agent.whenIdle()
@@ -417,45 +576,58 @@ export async function apply(ctx) {
     const lift = resumed.agent.ctx.tools.restrict({ deny: ['proof_visibility'] })
     try {
       assert.equal(await call(resumed, ping), 'blocked')
-      assert.match(await command(resumed, 'workspace-config retry'), /Workspace changed/)
-      assert.match(await command(resumed, 'workspace-config reload'), /ready connected=2/)
+      assert.match(await panel(resumed, 'retry'), /Workspace changed/)
+      assert.match(await command(resumed, 'workspace reload'), /ready connected=2/)
     } finally {
       lift()
     }
     step('changed-executable')
     await appendFile(join(root, 'home/.dsh/bin/proof-mcp'), '\n// Revised test fixture\n')
     assert.equal(await call(a2, ping), 'blocked')
-    assert.match(await command(a2, 'workspace-config reload'), /ready connected=2/)
+    assert.match(await command(a2, 'workspace reload'), /pending/)
+    assert.match(await decide(a2, 'always'), /ready connected=2/)
     assert.equal(await call(c, ping), global)
     step('workspace-revocation')
-    await command(a2, 'workspace-config revoke')
+    await panel(a2, 'disable')
     assert.match(preview(resumed), /revoked/)
-    assert.match(await command(a2, 'workspace-config retry'), /No active project MCP/)
-    assert.match(await command(a2, 'workspace-config reload'), /revoked/)
-    for (const handle of [a2, resumed, await create('A')]) {
+    assert.ok(snapshot(a2).paused && snapshot(resumed).paused)
+    assert.deepEqual(snapshot(a2).services, [])
+    assert.match(await panel(a2, 'retry'), /No active project MCP/)
+    assert.match(await command(a2, 'workspace reload'), /revoked/)
+    assert.ok(snapshot(a2).paused)
+    const pausedSibling = await create('A')
+    for (const handle of [a2, resumed, pausedSibling]) {
       assert.equal(await call(handle, ping), global)
       assert.equal(visible(handle, extra), false)
-      assert.match(await command(handle, 'workspace-config'), /revoked/)
+      assert.match(await command(handle, 'workspace'), /revoked/)
     }
     step('failed-replacement')
     await failedReplacement(a2.agent)
     assert.equal(ctx.tools.getRegistration(ping, a2.agent), ctx.tools.getRegistration(ping, c.agent))
-    step('mixed-automatic')
+    step('approval-during-sibling-resume')
     aConfig.mcp.common = false
     await writeFile(aPatch, JSON.stringify(aConfig))
-    assert.match(await command(a2, 'workspace-config enable'), /ready connected=2 disabled=1/)
-    await waitFor(() => preview(resumed)?.includes('ready connected=2 disabled=1'))
-    assert.equal(await call(resumed, 'mcp__common__ping'), 'blocked')
+    assert.match(await panel(a2, 'enable'), /pending/)
+    // Approve immediately. A sibling may still be preparing its own pending plan.
+    assert.match(await decide(a2, 'always'), /ready connected=2 disabled=1/)
+    for (const sibling of [resumed, pausedSibling]) {
+      await waitFor(() => preview(sibling)?.includes('ready connected=2 disabled=1'))
+      assert.equal(snapshot(sibling).review, undefined)
+      assert.equal(await call(sibling, 'mcp__common__ping'), 'blocked')
+    }
+    assert.equal(snapshot(a2).paused, false)
+    assert.equal(snapshot(resumed).paused, false)
     assert.equal(await call(a2, 'mcp__common__ping'), 'blocked')
     assert.ok(![global, 'blocked'].includes(await call(a2, ping)))
-    await command(a2, 'workspace-config revoke')
+    await panel(a2, 'disable')
     step('no-terminal')
     const folder = join(root, 'C/.dsh')
     await mkdir(folder)
     const shared = { command: 'proof-mcp', args: ['A'] }
     const common = false
     await writeFile(join(folder, 'cordis.patch.yml'), JSON.stringify({ mcp: { shared, common } }))
-    assert.match(await command(c, 'workspace-config reload'), /ready connected=1 disabled=1/)
+    assert.match(await command(c, 'workspace reload'), /pending/)
+    assert.match(await decide(c), /ready connected=1 disabled=1/)
     assert.ok(!(await request(c)).includes('mcp__shared__host_only'))
     assert.equal(await call(c, 'mcp__common__ping'), 'blocked')
     assert.ok(visible(a2, 'mcp__common__ping'))
@@ -464,11 +636,11 @@ export async function apply(ctx) {
       mcp: { shared: { ...shared, command: 'npx', args: ['-c', 'fixture'] }, common },
     }))
     const mixed = await create('C')
-    assert.match(await command(mixed, 'workspace-config reload'), /blocked by Host policy/)
+    assert.match(await command(mixed, 'workspace reload'), /blocked by Host policy/)
     assert.ok(!(await request(mixed)).includes('mcp__common__ping'))
     assert.equal(await call(mixed, 'mcp__common__ping'), 'blocked')
     assert.equal(await call(mixed, ping), global)
-    await command(mixed, 'workspace-config revoke')
+    await panel(mixed, 'disable')
     assert.ok(visible(mixed, 'mcp__common__ping') && visible(c, 'mcp__common__ping'))
     step('model-with-blocked-mcp')
     await writeFile(join(root, 'D/.dsh/cordis.patch.yml'), JSON.stringify({
@@ -476,7 +648,7 @@ export async function apply(ctx) {
       mcp: { remote: { url: 'https://example.invalid' }, extra: { ...shared, env: { NODE_OPTIONS: 'blocked' } } },
     }))
     const partial = await create('D')
-    const status = await command(partial, 'workspace-config enable')
+    const status = await panel(partial, 'enable')
     assert.match(status, /degraded .*model=workspace.*mcp\.remote: HTTP is unsupported.*Reserved env name/)
     assert.ok(!(await request(partial)).includes(extra))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-D', 'high'])
@@ -485,9 +657,61 @@ export async function apply(ctx) {
       model: { provider: 'project-proof', id: 'model-D', reasoningEffort: 'unsupported' },
     }))
     const invalidModel = await create('D')
-    assert.match(await command(invalidModel, 'workspace-config reload'), /degraded .*model=unavailable/)
+    assert.match(await command(invalidModel, 'workspace reload'), /degraded .*model=unavailable/)
+    assert.equal(snapshot(invalidModel).phase, 'degraded')
     assert.deepEqual(invalidModel.agent.model.current(), choice)
     assert.deepEqual(ctx.agentDefaultModel.currentSelection(), hostDefault)
+    step('blocked-only')
+    const dPatch = join(root, 'D/.dsh/cordis.patch.yml')
+    await writeFile(dPatch, JSON.stringify({ mcp: {
+      only: { ...shared, env: { NODE_OPTIONS: 'blocked' } },
+    } }))
+    const denied = await create('D')
+    await denied.agent.whenIdle()
+    assert.equal(snapshot(denied).phase, 'blocked')
+    assert.deepEqual(snapshot(denied).services, [{ name: 'only', state: 'blocked', tools: [] }])
+    assert.match(await command(denied, 'workspace'), /Reserved env name/)
+    step('disable-during-startup')
+    await writeFile(dPatch, JSON.stringify({ mcp: {
+      shared: { command: 'proof-mcp', args: ['SLOW'], startupTimeoutMs: 10000 },
+    } }))
+    const pending = await create('D')
+    const launching = decide(pending)
+    await waitFor(() => snapshot(pending)?.services.some(item => item.state === 'starting'))
+    assert.equal(snapshot(pending).phase, 'starting')
+    const stopping = panel(pending, 'disable')
+    await waitFor(() => snapshot(pending)?.paused)
+    assert.equal(await stopping, 'revoked')
+    await launching
+    await pending.agent.whenIdle()
+    assert.equal(await call(pending, ping), global)
+    assert.equal(snapshot(pending).phase, 'paused')
+    step('offline-peer')
+    const removeOffline = ctx.mcpManager.register('offline', {
+      transport: 'stdio', command: process.execPath, cwd: root, reconnect: { enabled: false },
+      args: [fileURLToPath(new URL('./server.mjs', import.meta.url)), 'FLAKY'], startupTimeoutMs: 2000,
+    })
+    try {
+      await ctx.mcpManager.whenSettled(signal)
+      assert.equal(ctx.mcpManager.list().find(s => s.name === 'offline')?.status.state, 'failed')
+      for (const offline of [false, shared]) {
+        await writeFile(dPatch, JSON.stringify({
+          model: { provider: 'project-proof', id: 'model-D' },
+          mcp: { shared: false, offline, extra: shared },
+        }))
+        const independent = await create('D')
+        await independent.agent.whenIdle()
+        if (snapshot(independent).paused) await panel(independent, 'enable')
+        await decide(independent)
+        await waitFor(() => snapshot(independent).services.some(s => s.name === 'extra' && s.state === 'ready'))
+        assert.equal(independent.agent.model.current()?.model, 'model-D')
+        assert.equal(await call(independent, ping), 'blocked')
+        assert.notEqual(await call(independent, extra), 'blocked')
+        assert.equal(snapshot(independent).services.find(s => s.name === 'offline')?.state, offline ? 'blocked' : 'disabled')
+      }
+    } finally {
+      await removeOffline()
+    }
   }
 
   async function runAndClose() {

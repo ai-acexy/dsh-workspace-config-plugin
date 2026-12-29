@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync,
   renameSync, writeFileSync, type Stats } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import type { Action } from './config.js'
+import type { LaunchPlan } from './review.js'
 
 export interface WorkspaceOwner {
   id: string
@@ -13,6 +15,20 @@ export function fingerprint(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
+// Keep this namespace distinct from historical digests and plain enabled flags.
+const approval = /^mcp1:[a-f0-9]{64}$/
+
+export function approvalKey(owner: WorkspaceOwner, profile: string, actions: ReadonlyMap<string, Action>,
+  launches: LaunchPlan[]): string {
+  // Ignore formatting, model edits, unrelated inherited services and mapping order.
+  const plan = launches.map(launch => ({
+    ...launch, env: Object.entries(launch.env ?? {}).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
+    action: actions.get(launch.name),
+  })).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+  const disabled = [...actions].filter(([, action]) => action === 'disable').map(([name]) => name).sort()
+  return 'mcp1:' + fingerprint({ owner, profile, plan, disabled })
+}
+
 function outside(root: string, path: string) {
   return relative(root, path).startsWith('..' + sep)
 }
@@ -21,7 +37,7 @@ function privateEntry(stat: Stats) {
   return stat.uid === process.getuid?.() && !(stat.mode & 0o077)
 }
 
-// Keep existing revocations and tolerate legacy approval digests. Automatic activation never writes a record.
+// A single private record per workspace. Legacy records never grant MCP access.
 export class TrustStore {
   private readonly directory: string
   private readonly file: string
@@ -47,7 +63,7 @@ export class TrustStore {
     if (!this.checkDirectory(false)) return
     const stat = lstatSync(this.file, { throwIfNoEntry: false })
     if (!stat) return
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 64 || !privateEntry(stat)) {
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 69 || !privateEntry(stat)) {
       throw new Error('Unsafe trust record')
     }
     const fd = openSync(this.file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
@@ -56,18 +72,18 @@ export class TrustStore {
       if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.size !== stat.size) {
         throw new Error('Trust record changed')
       }
-      const bytes = Buffer.alloc(65)
+      const bytes = Buffer.alloc(70)
       if (readSync(fd, bytes) !== stat.size) throw new Error('Trust record changed')
       const value = bytes.toString('utf8', 0, stat.size)
-      if (!/^(?:[a-f0-9]{64}|revoked|enabled)$/.test(value)) throw new Error('Invalid trust record')
+      if (!approval.test(value) && !/^(?:[a-f0-9]{64}|revoked|enabled)$/.test(value)) throw new Error('Invalid trust record')
       return value
     } finally {
       closeSync(fd)
     }
   }
 
-  write(value: 'revoked' | 'enabled') {
-    if (value !== 'enabled' && value !== 'revoked') throw new Error('Invalid workspace state')
+  write(value: string) {
+    if (value !== 'enabled' && value !== 'revoked' && !approval.test(value)) throw new Error('Invalid workspace state')
     this.checkDirectory(true)
     this.read()
     const staging = join(this.directory, randomUUID() + '.tmp')

@@ -4,6 +4,58 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../dist/index.js'
 
+for (const profile of ['web', 'desktop']) {
+  test(profile + ' catalog is owner-only and never opens missing sessions', () => checkCatalog(profile))
+}
+
+async function checkCatalog(profile) {
+  let handler
+  const requests = []
+  apply({
+    get: name => name === 'profileContext' ? { name: profile } : undefined,
+    on() {}, effect() {}, provide() {},
+    agents: { list: () => [], get: id => { requests.push(id) } },
+    commands: { register() {} },
+    inject(_, setup) {
+      setup({ connection: { rpc: { handle(channel, callback) {
+        assert.equal(channel, '/workspace-config')
+        handler = callback
+      } } } })
+    },
+  })
+  const read = (kind, method = 'list', id = 'missing') =>
+    handler(method, id, new AbortController().signal, { principal: { kind } })
+  assert.equal((await read('viewer')).ok, false)
+  assert.equal((await read('owner', 'reload')).ok, false)
+  assert.equal((await read('owner', 'list', {})).ok, false)
+  const payload = { sessionId: 'missing', workspaceId: 'A' }
+  assert.equal((await read('viewer', 'panel')).ok, false)
+  for (const action of ['later', 'once', 'always']) {
+    assert.equal((await read('viewer', action, { ...payload, reviewId: 'a'.repeat(36) })).ok, false)
+    assert.equal((await read('owner', action, payload)).ok, false)
+    assert.equal((await read('owner', action, { ...payload, reviewId: 1 })).ok, false)
+  }
+  for (const action of ['retry', 'enable', 'disable']) {
+    assert.equal((await read('viewer', action, payload)).ok, false)
+    assert.equal((await read('owner', action, { ...payload, target: 'bad name' })).ok, false)
+  }
+  assert.equal((await read('owner', 'revoke', payload)).ok, false)
+  assert.equal((await read('owner', 'enable', { ...payload, target: 'shared' })).ok, false)
+  assert.deepEqual(requests, [])
+  assert.deepEqual(await read('owner'), { ok: true, value: null })
+  assert.deepEqual(requests, ['missing'])
+}
+
+test('other profiles do not expose workspace controls', () => {
+  for (const name of ['sdk', 'headless', 'custom', 'desktop-preview']) {
+    apply({
+      get: service => service === 'profileContext' ? { name } : undefined,
+      on() {}, effect() {}, provide: assert.fail, inject: assert.fail,
+      agents: { list: () => [] }, commands: { register() {} },
+    })
+  }
+})
+
 async function harness(t, debug = false) {
   await mkdir('.cache', { recursive: true })
   const root = await mkdtemp(join(process.cwd(), '.cache', 'agent-'))

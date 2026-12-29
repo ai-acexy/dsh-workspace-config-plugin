@@ -8,14 +8,17 @@ import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { realpath } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { PatchError, planServers, readSnapshot, type Action, type PatchIdentity } from './config.js'
 import { applyingWorkspaceModel } from './model.js'
 import { saveWorkspaceModel } from './model-sync.js'
-import { activate, formatServices, type ActiveWorkspace } from './activation.js'
+import { activate, formatServices, type ActiveWorkspace, type ServiceStatus } from './activation.js'
 import { isMcpTool } from './isolation.js'
+import { eligible, hostSnapshot } from './policy.js'
+import { registerWorkspaceRpc, type Operation, type WorkspacePreview, type WorkspaceReview } from './rpc.js'
 import { PolicyError, resolveLaunch, unchanged, type ProgramRule } from './review.js'
-import { fingerprint, TrustStore, type WorkspaceOwner } from './trust.js'
+import { approvalKey, fingerprint, TrustStore, type WorkspaceOwner } from './trust.js'
 
 export const name = 'workspace-config'
 export const inject = [
@@ -29,14 +32,26 @@ export interface Config {
   programs?: ProgramRule[]
 }
 
+interface Inspection {
+  kind: 'ineligible' | 'pending-attachment' | 'root-mismatch' | 'host-home' | 'remote' |
+    'stale' | 'revoked' | 'defaults' | 'plan-only' | 'inspection-failed'
+  text: string
+}
+
+function inspection(kind: Inspection['kind'], detail = ''): Inspection {
+  return { kind, text: kind + detail }
+}
+
 interface Observation {
   id: number
   pending?: Promise<void>
   preparing?: Promise<void>
   dirty: boolean
-  state?: string
+  state?: Inspection
   active?: ActiveWorkspace
   snapshot?: PatchIdentity
+  once?: string
+  review?: { key: string, prompt: WorkspaceReview }
   saveError?: string
   workspace?: string
   task?: Promise<string>
@@ -44,11 +59,12 @@ interface Observation {
   operation?: AbortController
   detach?: () => void
   commands?: Context['commands']
-  menu?: { description: string, dispose: () => void }
+  menu?: { signature: string, dispose: () => void }
 }
 
 interface WorkspaceOperation {
-  action?: 'auto' | 'enable' | 'reload' | 'retry'
+  action?: 'auto' | 'enable' | 'reload' | 'retry' | 'once' | 'always'
+  reviewId?: string
   signal?: AbortSignal
   target?: string
   reserved?: AbortSignal
@@ -61,21 +77,22 @@ function summarize(actions: Iterable<Action>): string {
 }
 
 function describeServices(plan: ReadonlyMap<string, Action>, skipped: ReadonlySet<string>) {
-  const services = new Map<string, string>()
+  const services = new Map<string, ServiceStatus>()
   for (const [name, action] of plan) {
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) continue
-    if (skipped.has(name)) services.set(name, 'blocked')
-    else if (action === 'inherit') services.set(name, 'inherited')
-    else if (action === 'disable' || action === 'inactive') services.set(name, 'disabled')
+    if (action === 'disable' || action === 'inactive') services.set(name, { state: 'disabled' })
   }
+  for (const name of skipped) services.set(name, { state: 'blocked' })
   return services
 }
 
 function inspectionError(error: unknown) {
-  return 'inspection-failed: ' + (error instanceof PatchError ? error.message : 'Workspace file or state unavailable')
+  return inspection('inspection-failed', ': ' + (error instanceof PatchError ? error.message : 'Workspace file or state unavailable'))
 }
 
 export function apply(ctx: Context, config: Config = {}): void {
+  // Desktop uses the same Web client and services, with its own Host profile.
+  const profile = ctx.get('profileContext')
+  const supported = profile?.name === 'web' || profile?.name === 'desktop'
   const live = new Map<Agent, Observation>()
   const saves = new Map<string, Promise<void>>()
   let nextId = 0
@@ -89,19 +106,79 @@ export function apply(ctx: Context, config: Config = {}): void {
     return !stopping && live.get(agent) === entry && ctx.agents.get(agent.session.id) === agent
   }
 
-  // Web hides the transcript on a blank session. Show the state in its scoped slash menu too.
+  function panelOwner(agent: Agent, entry: Observation) {
+    if (!entry.active && entry.state?.kind !== 'plan-only' && entry.outcome !== 'revoked' &&
+        entry.state?.kind !== 'revoked') return
+    const owner = resolveOwner(agent)
+    if (owner && (!entry.workspace || entry.workspace === owner.id)) return owner
+  }
+
+  function preview(agent: Agent): WorkspacePreview | undefined {
+    const entry = live.get(agent)
+    if (!entry || !current(agent, entry)) return
+    const view = entry.active?.view()
+    const status = view?.summary ?? entry.outcome ?? entry.state?.text ?? 'checking'
+    const detail = view?.phase === 'suspended' && entry.state?.kind === 'inspection-failed'
+      ? ' ' + entry.state.text : ''
+    const owner = panelOwner(agent, entry)
+    // A failed resume attempt must not switch the button while the workspace is still paused.
+    const paused = owner && !entry.active ? storeFor(owner).read() === 'revoked' : false
+    const phase = paused ? 'paused' : view?.phase ?? (entry.task ? 'starting' : 'blocked')
+    return {
+      workspaceId: owner?.id,
+      paused,
+      summary: status + detail + (entry.saveError ? '. ' + entry.saveError : ''),
+      phase,
+      starting: phase === 'starting',
+      inspectionFailed: entry.state?.kind === 'inspection-failed',
+      saveFailed: !!entry.saveError,
+      review: owner && phase === 'pending' ? entry.review?.prompt : undefined,
+      services: view?.services ?? [],
+    }
+  }
+
+  async function operate(agent: Agent, workspaceId: string, action: Operation,
+    signal: AbortSignal, target?: string, reviewId?: string) {
+    const entry = live.get(agent)
+    if (!entry) return 'Agent unavailable.'
+    // A pause must be able to cancel the very maintenance task preparing this session.
+    if (action !== 'disable') await entry.preparing
+    if (reviewId) await entry.task
+    const owner = panelOwner(agent, entry)
+    const { header } = agent.session
+    if (signal.aborted || !current(agent, entry) || !owner || owner.id !== workspaceId ||
+        header.origin || header.delegationDepth || header.cwd !== owner.root) return 'Workspace unavailable.'
+    if (action === 'disable') {
+      await withdraw(agent)
+      return 'revoked'
+    }
+    if (action === 'once' || action === 'always' || action === 'later') {
+      // A delayed click must never authorize a different Agent or a replaced prompt.
+      if (!entry.review || reviewId !== entry.review.prompt.id || !entry.active?.valid()) {
+        schedule(agent)
+        return 'Workspace changed. Review again.'
+      }
+      if (action === 'later') {
+        entry.review.prompt = { ...entry.review.prompt, id: randomUUID(), deferred: true }
+        refreshMenu(agent, entry)
+        return 'deferred'
+      }
+    }
+    return start(agent, entry, { action, signal, target, reviewId })
+  }
+
+  if (supported) registerWorkspaceRpc(ctx, { preview, operate })
+
+  // A scoped registration invalidates Web's command catalog without exposing the report in the menu.
   function refreshMenu(agent: Agent, entry: Observation) {
     if (!entry.commands || !current(agent, entry)) return
-    const status = entry.active?.status() ?? entry.outcome ?? entry.state ?? 'checking'
-    const detail = entry.active && !entry.active.valid() && entry.state?.startsWith('inspection-failed')
-      ? ' ' + entry.state : ''
-    const description = 'Workspace ' + status + detail + (entry.saveError ? '. ' + entry.saveError : '')
-    if (entry.menu?.description === description) return
+    const signature = JSON.stringify(preview(agent))
+    if (entry.menu?.signature === signature) return
     try {
       entry.menu?.dispose()
       entry.menu = undefined
-      const dispose = entry.commands.register({ ...command, description })
-      entry.menu = { description, dispose }
+      const dispose = entry.commands.register(command)
+      entry.menu = { signature, dispose }
     } catch {
       trace('menu-unavailable', entry.id)
       ctx.logger.warn('Workspace command preview unavailable.')
@@ -118,6 +195,8 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   async function release(entry: Observation) {
     entry.operation?.abort()
+    entry.review = undefined
+    entry.once = undefined
     const state = entry.active
     if (!state) return
     await state.stop()
@@ -128,14 +207,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  function hostVersion() {
-    return JSON.stringify(ctx.mcpManager.list().filter(s => s.configured).map(({ name, status }) =>
-      [name, status.state, status.state === 'connected' ? status.connectedAt : null]))
-  }
-
   function storeFor(owner: WorkspaceOwner) {
-    const profile = ctx.get('profileContext')
-    if (!profile?.dir || profile.name !== 'web') throw new Error('Web profile unavailable')
+    if (!supported || !profile.dir) throw new Error('Workspace profile unavailable')
     return new TrustStore(profile.dir, owner)
   }
 
@@ -145,8 +218,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (!agent || agent.session !== session || applyingWorkspaceModel(agent)) return
     const entry = live.get(agent)
     const owner = resolveOwner(agent)
-    const profile = ctx.get('profileContext')
-    if (!entry || !owner || profile?.name !== 'web' || profile.home === join(owner.root, '.dsh') ||
+    if (!entry || !owner || !supported || profile.home === join(owner.root, '.dsh') ||
         session.header.cwd !== owner.root || session.header.origin || session.header.delegationDepth) return
     const allowed = () => {
       const latest = resolveOwner(agent)
@@ -193,47 +265,43 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  function eligible(agent: Agent, names: string[]) {
-    if (!names.length) return true
-    const host = ctx.mcpManager.list().filter(s => s.configured)
-    const visible = ctx.tools.getAll(agent)
-    if (visible.some(tool => tool.name === 'run_code')) return false
-    return names.every(name => {
-      const tools = visible.filter(tool => tool.name.startsWith('mcp__' + name + '__'))
-      const global = host.find(item => item.name === name)
-      return !name.includes('__') && !host.some(other => other.name.startsWith(name + '__')) &&
-        tools.every(tool => ctx.tools.getRegistration(tool.name, agent) === ctx.tools.getRegistration(tool.name)) &&
-        (global ? global.status.state === 'connected' && global.status.toolCount === tools.length : !tools.length)
-    })
-  }
-
   async function applySettings(agent: Agent, entry: Observation, signal: AbortSignal,
-    action: 'auto' | 'enable' | 'reload', reserved?: AbortSignal) {
+    action: 'auto' | 'enable' | 'reload' | 'once' | 'always', reserved?: AbortSignal, reviewId?: string) {
     const owner = resolveOwner(agent)
-    const profile = ctx.get('profileContext')
     const { header } = agent.session
-    if (!owner || !profile || header.cwd !== owner.root || header.origin || header.delegationDepth ||
+    if (!owner || !supported || header.cwd !== owner.root || header.origin || header.delegationDepth ||
         profile.home === join(owner.root, '.dsh') || await realpath(owner.root) !== owner.root) {
       return 'No eligible workspace.'
     }
     await saves.get(owner.root)
     const snapshot = await readSnapshot(owner.root)
     const { model } = snapshot
-    if (!model && !snapshot.servers.length && action === 'auto') return 'defaults'
     const store = storeFor(owner)
     const revoked = store.read() === 'revoked'
     if (revoked && action !== 'enable') return 'revoked'
-    if (!revoked && action === 'enable') return 'Workspace already enabled.' +
-      (entry.active?.canRetry() ? ' Use /workspace-config retry for failed MCP servers.' : '')
-    const resume = () => {
-      store.write('enabled')
+    if (!revoked && action === 'enable') return 'Workspace already enabled.'
+    const notifySiblings = () => {
       for (const [other, sibling] of live) {
-        if (other !== agent && resolveOwner(other)?.id === owner.id) schedule(other)
+        if (other === agent || resolveOwner(other)?.id !== owner.id) continue
+        // A pending mount can become stale before it publishes a review. Inspection
+        // skips busy entries, so deliver the change after that operation settles.
+        const refresh = () => schedule(other)
+        if (sibling.task) void sibling.task.then(refresh, refresh)
+        else refresh()
       }
     }
-    if (!model && !snapshot.servers.length) {
+    const resume = () => {
+      store.write('enabled')
+      notifySiblings()
+    }
+    const host = snapshot.servers.length ? ctx.mcpManager.list().filter(s => s.configured) : []
+    const plan = planServers(snapshot.servers, new Set(host.map(s => s.name)))
+    const names = snapshot.servers.map(server => server.name).filter(name => plan.get(name) !== 'inactive')
+    if (!model && !names.length && !snapshot.issues) {
       if (signal.aborted || !current(agent, entry) || resolveOwner(agent)?.id !== owner.id) return 'Workspace changed.'
       if (revoked) resume()
+      entry.review = undefined
+      entry.once = undefined
       if (entry.active) {
         await entry.active.stop()
         entry.active = undefined
@@ -241,11 +309,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
       return 'defaults'
     }
-    const host = snapshot.servers.length ? ctx.mcpManager.list().filter(s => s.configured) : []
-    const plan = planServers(snapshot.servers, new Set(host.map(s => s.name)))
-    const names = snapshot.servers.map(server => server.name).filter(name => plan.get(name) !== 'inactive')
-    if (!names.length && !model) return snapshot.issues?.join('. ') ?? 'No applicable workspace servers.'
-    const version = snapshot.servers.length ? hostVersion() : undefined
+    const hostUnchanged = snapshot.servers.length ? hostSnapshot(host, snapshot.servers) : undefined
     // Ignore our own changing MCP definitions, but bind consent to the Host tool surface.
     const policyKey = () => fingerprint({
       version: 1, runtime: profile.runtimeVersion, bundles: profile.startedBundles,
@@ -263,13 +327,15 @@ export function apply(ctx: Context, config: Config = {}): void {
       return latest?.id === owner.id && latest.environment === owner.environment && latest.root === owner.root &&
         (!execution || execution.currentHost(agent.session).kind === 'local') &&
         ctx.agentPresets.composedPreset(agent.ctx) === 'standard' && policyKey() === policy &&
-        (version === undefined || hostVersion() === version) && snapshot.unchanged()
+        (!hostUnchanged || hostUnchanged(ctx.mcpManager.list())) && snapshot.unchanged()
     }
     if (!valid() || signal.aborted) return 'Workspace policy or ownership unavailable.'
     const enabled = snapshot.servers.filter(server => server.enabled)
+    const offline = new Set(host.filter(item => item.status.state !== 'connected').map(item => item.name))
     const resolve = () => Promise.all(enabled.map(async (server, index) => {
       try {
-        return await resolveLaunch(owner.root, server, config.programs, profile.home)
+        if (offline.has(server.name)) throw new PolicyError('Host server unavailable')
+        return await resolveLaunch(owner.root, server, config.programs, profile)
       } catch (error) {
         const reason = error instanceof PolicyError ? error.message : 'Executable unavailable'
         return { blocked: server.name, issue: 'MCP ' + (index + 1) + ' (' + server.name + ') blocked by Host policy: ' + reason }
@@ -279,27 +345,57 @@ export function apply(ctx: Context, config: Config = {}): void {
     const launches = results.filter(item => 'executable' in item)
     const blocked = results.filter(item => 'blocked' in item)
     const issues = [...(snapshot.issues ?? []), ...blocked.map(item => item.issue)]
-    const skipped = new Set(blocked.map(item => item.blocked))
+    const skipped = new Set([...blocked.map(item => item.blocked), ...(snapshot.unsupported ?? [])])
     // Keep earlier masks on a failed replacement. Never start a skipped command.
-    const applied = names.filter(name => !skipped.has(name) || entry.active?.names.has(name))
-    if (snapshot.issues && entry.active) {
-      for (const name of entry.active.names) {
-        if (applied.includes(name)) continue
-        applied.push(name)
-        skipped.add(name)
-      }
+    const applied = names.filter(name => !skipped.has(name) || offline.has(name) || entry.active?.names.has(name))
+    for (const name of snapshot.unsupported ?? []) {
+      if (entry.active?.names.has(name)) applied.push(name)
     }
-    if (!applied.length && !model) return issues.join('. ') + '. Nothing started.'
-    if (!entry.active && !eligible(agent, applied)) return 'Ambiguous or restricted tool namespace. Nothing started.'
+    const launching = new Set(launches.map(launch => launch.name))
+    const permitted = (targets: string[]) => eligible(ctx, agent, targets, launching)
+    if (!entry.active && !permitted(applied)) return 'Ambiguous or restricted tool namespace. Nothing started.'
     if (skipped.size) issues.push('Skipped servers keep previous restrictions or Host defaults')
-    const recheck = async () => valid() && (!!entry.active || eligible(agent, applied)) &&
+    const recheck = async () => valid() && (!!entry.active || permitted(applied)) &&
       (await readSnapshot(owner.root)).revision === snapshot.revision &&
       JSON.stringify(await resolve()) === JSON.stringify(results)
     if (!await recheck() || signal.aborted) return 'Workspace changed. Nothing started.'
     if (action === 'enable' && store.read() === 'revoked') resume()
+    const key = launches.length ? approvalKey(owner, profile.name, plan, launches) : undefined
+    if (entry.once !== key) entry.once = undefined
+    const approved = (stored: string | undefined) => !key || entry.once === key || stored === key
+    if (action === 'once' || action === 'always') {
+      if (!key || entry.review?.key !== key || entry.review.prompt.id !== reviewId ||
+          !entry.active?.valid() || store.read() === 'revoked' || !valid() || signal.aborted) {
+        return 'Workspace changed. Review again.'
+      }
+      if (action === 'once') entry.once = key
+      else {
+        store.write(key)
+        notifySiblings()
+      }
+    }
+    const services = describeServices(plan, skipped)
+    // Never wait for a human inside Agent maintenance. A pending plan applies the
+    // model and explicit disables, without mounting or probing a project client.
+    let review: Observation['review']
+    if (key && !approved(store.read())) {
+      const items: WorkspaceReview['items'] = launches.map(launch => {
+        services.set(launch.name, { state: 'pending' })
+        const server = enabled.find(item => item.name === launch.name)!
+        return {
+          name: launch.name, action: plan.get(launch.name) === 'replace' ? 'replace' : 'add',
+          command: server.command, executable: launch.executable, args: [...launch.args],
+          envNames: Object.keys(launch.env ?? {}).sort(),
+        }
+      })
+      const deferred = entry.review?.key === key && entry.review.prompt.deferred
+      review = { key, prompt: { id: randomUUID(), root: owner.root, items, deferred } }
+    }
     const authorized = () => {
       try {
-        return valid() && store.read() !== 'revoked' && launches.every(unchanged)
+        if (!valid()) return false
+        const stored = store.read()
+        return stored !== 'revoked' && approved(stored) === !review && launches.every(unchanged)
       } catch {
         return false
       }
@@ -308,13 +404,15 @@ export function apply(ctx: Context, config: Config = {}): void {
     refreshMenu(agent, entry)
     if (!reserved) await agent.whenIdle()
     if (signal.aborted || !authorized()) return 'Workspace changed. Nothing started.'
+    const masks = review ? applied.filter(name => !launching.has(name) || entry.active?.names.has(name)) : applied
     const result = await activate(agent, {
-      names: applied, launches, model, issues, valid: authorized, recheck,
-      services: describeServices(plan, skipped),
+      names: masks, launches: review ? [] : launches, model, issues, valid: authorized, recheck,
+      services,
       changed: () => refreshMenu(agent, entry),
-      previous: entry.active, eligible: names => eligible(agent, names),
+      previous: entry.active, eligible: permitted,
     }, signal, state => {
       entry.active = state
+      entry.review = review
       entry.snapshot = snapshot
       refreshMenu(agent, entry)
     }, reserved)
@@ -323,10 +421,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   function start(agent: Agent, entry: Observation,
-    { action = 'auto', signal, target, reserved }: WorkspaceOperation = {}) {
+    { action = 'auto', signal, target, reserved, reviewId }: WorkspaceOperation = {}) {
     if (entry.task) return action === 'auto' ? entry.task : Promise.resolve('Workspace busy. Retry when idle.')
     if (action === 'auto' && entry.active?.valid()) {
-      return Promise.resolve(entry.active.status())
+      return Promise.resolve(entry.active.view().summary)
     }
     const operation = new AbortController()
     entry.operation = operation
@@ -336,9 +434,9 @@ export function apply(ctx: Context, config: Config = {}): void {
     const cancelled = external ? AbortSignal.any([external, operation.signal]) : operation.signal
     const task = action === 'retry'
       ? entry.active?.retry(cancelled, target) ?? Promise.resolve('No active project MCP servers.')
-      : applySettings(agent, entry, cancelled, action, reserved)
+      : applySettings(agent, entry, cancelled, action, reserved, reviewId)
     entry.task = task
-      .catch(error => error instanceof PatchError ? inspectionError(error) : 'Workspace operation failed. Check status before continuing.')
+      .catch(error => error instanceof PatchError ? inspectionError(error).text : 'Workspace operation failed. Check status before continuing.')
       .then(result => {
         if (action !== 'retry' && !cancelled.aborted && current(agent, entry)) {
           entry.outcome = result
@@ -348,40 +446,43 @@ export function apply(ctx: Context, config: Config = {}): void {
       }).finally(() => {
         entry.task = undefined
         entry.operation = undefined
+        if (reviewId) schedule(agent)
         refreshMenu(agent, entry)
       })
     return entry.task
   }
 
-  async function inspect(agent: Agent, entry: Observation): Promise<string> {
+  async function inspect(agent: Agent, entry: Observation): Promise<Inspection> {
     const { header } = agent.session
-    if (header.origin === 'subagent' || header.origin === 'side' || header.delegationDepth) return 'ineligible'
+    if (header.origin === 'subagent' || header.origin === 'side' || header.delegationDepth) return inspection('ineligible')
     const owner = resolveOwner(agent)
-    if (!owner) return 'pending-attachment'
-    if (!header.cwd || header.cwd !== owner.root) return 'root-mismatch'
-    if (ctx.get('profileContext')?.home === join(owner.root, '.dsh')) return 'host-home'
+    if (!owner) return inspection('pending-attachment')
+    if (!header.cwd || header.cwd !== owner.root) return inspection('root-mismatch')
+    if (profile?.home === join(owner.root, '.dsh')) return inspection('host-home')
     const policy = agent.ctx.get('execHostPolicy')
-    if (policy && policy.currentHost(agent.session).kind !== 'local') return 'remote'
-    if (await realpath(owner.root) !== owner.root || !current(agent, entry)) return 'stale'
+    if (policy && policy.currentHost(agent.session).kind !== 'local') return inspection('remote')
+    if (await realpath(owner.root) !== owner.root || !current(agent, entry)) return inspection('stale')
     await saves.get(owner.root)
-    const { servers, revision, model } = await readSnapshot(owner.root)
-    if (!current(agent, entry)) return 'stale'
+    const { servers, revision, model, issues } = await readSnapshot(owner.root)
+    if (!current(agent, entry)) return inspection('stale')
     const latest = resolveOwner(agent)
-    if (latest?.id !== owner.id || latest.environment !== owner.environment || latest.root !== owner.root) return 'stale'
+    if (latest?.id !== owner.id || latest.environment !== owner.environment || latest.root !== owner.root) return inspection('stale')
     if (entry.active && entry.snapshot?.revision !== revision && !entry.active.valid()) await entry.active.suspend()
-    if (!servers.length && !model) {
-      if (entry.active && !entry.task && agent.status === 'idle') await release(entry)
-      return 'defaults'
-    }
     const inherited = new Set(servers.length
       ? ctx.mcpManager.list().filter(server => server.configured).map(server => server.name) : [])
     const actions = planServers(servers, inherited)
-    if (agent.status === 'idle' && ctx.get('profileContext')?.name === 'web' &&
-        !entry.active?.valid() && !entry.task && !entry.preparing) {
+    if (!model && !issues && servers.every(server => actions.get(server.name) === 'inactive')) {
+      if (entry.active && !entry.task && agent.status === 'idle') await release(entry)
+      if (supported && storeFor(owner).read() === 'revoked') return inspection('revoked')
+      return inspection('defaults')
+    }
+    if (agent.status === 'idle' && supported &&
+        !entry.active?.valid() && !entry.task && !entry.preparing &&
+        !(entry.active?.restricted() && entry.snapshot?.revision === revision)) {
       if (storeFor(owner).read() === 'revoked') entry.outcome = 'revoked'
       else void start(agent, entry)
     }
-    return 'plan-only ' + summarize(actions.values()) + (model ? ' model=requested' : '')
+    return inspection('plan-only', ' ' + summarize(actions.values()) + (model ? ' model=requested' : ''))
   }
 
   function schedule(agent: Agent) {
@@ -398,12 +499,12 @@ export function apply(ctx: Context, config: Config = {}): void {
           await entry.active.suspend()
         }
         const state = await inspect(agent, entry).catch(inspectionError)
-        if (state.startsWith('inspection-failed') && entry.active) await entry.active.suspend()
-        if (!current(agent, entry) || entry.dirty || state === entry.state) continue
+        if (state.kind === 'inspection-failed' && entry.active) await entry.active.suspend()
+        if (!current(agent, entry) || entry.dirty || state.text === entry.state?.text) continue
         entry.state = state
-        trace(state, entry.id)
-        if (state.startsWith('inspection-failed')) ctx.logger.warn('Workspace inspection failed. Check /workspace-config.')
-        if (!state.startsWith('plan-only')) entry.outcome = undefined
+        trace(state.text, entry.id)
+        if (state.kind === 'inspection-failed') ctx.logger.warn('Workspace inspection failed. Check /workspace.')
+        if (state.kind !== 'plan-only') entry.outcome = undefined
       }
     }).finally(() => {
       entry.pending = undefined
@@ -418,7 +519,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (stopping || live.has(agent)) return
     const entry: Observation = { id: ++nextId, dirty: false }
     live.set(agent, entry)
-    const menu = ctx.get('profileContext')?.name === 'web' && agent.ctx.inject(['commands'], scoped => {
+    const menu = supported && agent.ctx.inject(['commands'], scoped => {
       if (scopeOf(scoped) !== agent || !current(agent, entry)) return
       entry.commands = scoped.commands
       refreshMenu(agent, entry)
@@ -449,8 +550,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     trace('workspace-changed')
     // A durable membership update can precede registry visibility. Reserve the idle
     // Agent now so that DSH queues an immediate followup behind workspace setup.
-    if (value && typeof value === 'object' && 'sessionIds' in value && Array.isArray(value.sessionIds) &&
-        ctx.get('profileContext')?.name === 'web') {
+    if (supported && value && typeof value === 'object' && 'sessionIds' in value && Array.isArray(value.sessionIds)) {
       const sessions = new Set(value.sessionIds)
       for (const [agent, entry] of live) {
         if (!sessions.has(agent.session.id) || entry.workspace || entry.preparing || entry.task ||
@@ -489,51 +589,46 @@ export function apply(ctx: Context, config: Config = {}): void {
     trace('disposed', live.get(agent)?.id)
     live.delete(agent)
   })
+  function serviceReport(entry: Observation) {
+    // Inherited servers can change without rebuilding the project connections.
+    const host = ctx.mcpManager.list().filter(server => server.configured).map(server => server.name)
+    if (entry.active) return entry.active.details(host)
+    return entry.state?.kind === 'defaults' ? formatServices(new Map(), host) : ''
+  }
+
   const command: CommandDefinition = {
-    name: 'workspace-config',
-    description: 'Inspect workspace settings, retry failed MCP servers, reload, enable or pause',
-    input: { hint: '[retry [server]|reload|enable|revoke]' },
+    name: 'workspace',
+    description: 'Workspace settings',
+    input: { hint: '[reload]' },
     recordInput: false,
     async handler({ agent, rawInput, signal }) {
       const entry = live.get(agent)
       if (!entry || !current(agent, entry)) return { kind: 'error', text: 'Agent unavailable.' }
       const action = rawInput?.trim()
       try {
-        if (action === 'revoke') {
-          await withdraw(agent)
-          return { kind: 'success', text: 'Workspace settings revoked. Host MCP defaults restored. Recorded session models are retained.' }
-        }
-        const retry = action?.match(/^retry(?:\s+([A-Za-z0-9_-]{1,32}))?$/)
-        if (action === 'enable' || action === 'reload' || retry) {
+        if (action === 'reload') {
           await entry.preparing
           if (!current(agent, entry)) return { kind: 'error', text: 'Agent unavailable.' }
-          const result = await start(agent, entry, {
-            action: action === 'enable' || action === 'reload' ? action : 'retry',
-            signal, target: retry?.[1],
-          })
-          return { kind: 'success', text: result + (entry.active?.details() ?? '') }
+          const result = await start(agent, entry, { action, signal })
+          return { kind: 'success', text: result + serviceReport(entry) }
         }
-        if (action) return { kind: 'error', text: 'Usage: /workspace-config [retry [server]|reload|enable|revoke]' }
+        if (action) return { kind: 'error', text: 'Usage: /workspace [reload]' }
       } catch {
         return { kind: 'error', text: 'Workspace operation failed. Check status before continuing.' }
       }
       schedule(agent)
       await entry.pending
       if (!current(agent, entry)) return { kind: 'error', text: 'Agent unavailable.' }
-      const status = entry.active?.status() ?? entry.state ?? 'pending'
-      const detail = entry.active && entry.state?.startsWith('inspection-failed') ? entry.state
+      const status = entry.active?.view().summary ?? entry.state?.text ?? 'pending'
+      const detail = entry.active && entry.state?.kind === 'inspection-failed' ? entry.state.text
         : entry.outcome && !entry.active?.valid() ? entry.outcome : ''
       const retry = !entry.task && entry.active?.canRetry()
-      let report = entry.active?.details() ?? ''
-      if (!report && (entry.active?.valid() || entry.state === 'defaults')) {
-        const inherited = new Set(ctx.mcpManager.list().filter(server => server.configured).map(server => server.name))
-        report = formatServices(describeServices(planServers([], inherited), new Set()))
-      }
+      const report = serviceReport(entry)
       return {
         kind: 'success',
         text: 'Workspace settings: ' + [status, detail, entry.saveError,
-          !entry.active && entry.state !== 'defaults' && 'Host defaults may apply',
-          retry && 'Use /workspace-config retry for failed MCP servers',
+          !entry.active && entry.state?.kind !== 'defaults' && 'Host defaults may apply',
+          retry && 'Retry failed servers in the Workspace MCP panel',
         ].filter(Boolean).map(part => String(part).replace(/\.$/, '')).join('. ') + report,
       }
     },

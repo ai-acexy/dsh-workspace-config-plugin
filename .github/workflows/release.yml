@@ -88,5 +88,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "DSH Workspace Config Plugin $GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
             --notes-file ".github/releases/$GITHUB_REF_NAME.md"
