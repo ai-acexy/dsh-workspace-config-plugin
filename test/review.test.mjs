@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { resolveLaunch, unchanged } from '../dist/review.js'
@@ -36,7 +36,7 @@ test('require one exact Host rule and explicit permission for Agent tools', asyn
   }
 })
 
-test('validate npx package arguments and env names without running packages', async () => {
+test('validate npx package arguments and env names without running packages', async t => {
   await mkdir('.cache', { recursive: true })
   const home = await mkdtemp(join(process.cwd(), '.cache', 'npx-'))
   const root = join(home, 'workspace')
@@ -47,6 +47,12 @@ test('validate npx package arguments and env names without running packages', as
   await mkdir(join(home, 'node_modules/npm/bin'), { recursive: true })
   await writeFile(cli, 'inert fixture', { mode: 0o700 })
   await symlink(cli, executable)
+  // Control both files checked by the npx launcher, independent of the runner's Node installation.
+  const runtime = join(home, 'bin/node')
+  await writeFile(runtime, 'inert runtime fixture', { mode: 0o700 })
+  const original = process.execPath
+  t.after(() => { process.execPath = original })
+  process.execPath = runtime
   const server = { name: 'demo', enabled: true, command: 'npx', args: ['-y', 'github:example/fixture'],
     env: { EXAMPLE_MODE: 'private-marker' } }
   const resolve = (changes, rules) => resolveLaunch(root, { ...server, ...changes }, rules, home)
@@ -63,9 +69,11 @@ test('validate npx package arguments and env names without running packages', as
   const rule = { root, executable, server: server.name, args: server.args, preset: 'standard', allowAgentTools: true }
   await assert.rejects(resolve({}, [rule]), /No trusted Host rule/)
   const launch = await resolve({}, [{ ...rule, envNames: ['EXAMPLE_MODE'] }])
-  assert.equal(launch.executable, process.execPath)
+  assert.equal(launch.executable, runtime)
   assert.deepEqual(launch.args, [cli, ...server.args])
   assert.equal(unchanged(launch), true)
   await writeFile(cli, 'changed inert fixture')
   assert.equal(unchanged(launch), false)
+  await chmod(runtime, 0o720)
+  await assert.rejects(resolve({}), /Unsafe executable/)
 })
