@@ -8,14 +8,23 @@ export interface ApprovedLaunch {
   readonly name: string
   readonly executable: string
   readonly args: readonly string[]
+  readonly env?: Record<string, string>
   readonly root: string
   readonly timeouts: ServerTimeouts
+}
+
+// Preserve only known timeout codes. Messages may include private server diagnostics.
+function isTimeout(error: unknown) {
+  for (let depth = 0; depth < 8 && error instanceof Error; depth++, error = error.cause) {
+    if ('code' in error && (error.code === 'MCP_TIMEOUT' || error.code === 'REQUEST_TIMEOUT')) return true
+  }
+  return false
 }
 
 // The caller supplies a trusted launch plan and owns the returned fiber.
 // Raw workspace configuration must never reach this API.
 export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal: AbortSignal,
-  ready?: (status: McpConnectionStatusHandle) => void) {
+  ready: (status: McpConnectionStatusHandle) => void, failed: (reason: 'timeout' | 'failed') => void) {
   let instance: McpServerInstance | undefined
   let closing: Promise<void> | undefined
 
@@ -40,7 +49,7 @@ export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal:
         command: launch.executable,
         args: [...launch.args],
         cwd: launch.root,
-        env: {},
+        env: { ...launch.env },
         expandTemplates: false,
         failOnStartupError: true,
         toolLoading: 'eager',
@@ -56,8 +65,9 @@ export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal:
       try {
         const status = await instance.ready
         if (signal.aborted || status.current().state !== 'connected') throw new Error('MCP activation failed')
-        ready?.(status)
-      } catch {
+        ready(status)
+      } catch (error) {
+        if (!signal.aborted) failed(isTimeout(error) ? 'timeout' : 'failed')
         await close()
         throw new Error('MCP activation failed')
       } finally {

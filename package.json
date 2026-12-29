@@ -1,11 +1,11 @@
 {
   "name": "@acexy/dsh-workspace-config-plugin",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Set per-workspace default models and isolated MCP servers in DSH Web with persistent workspace trust.",
+  "description": "Automatically save model choices and apply isolated workspace MCP settings in DSH Web.",
   "author": "Acexy",
   "license": "Apache-2.0",
   "repository": {
@@ -21,9 +21,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./client": "./client.js",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
+  "files": ["dist", "client.js", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
     "dsh": "0.4.0-rc.1"
@@ -31,6 +32,11 @@
   "dsh": {
     "bundle": {
       "patch": "cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": ["@deepseek-ai/dsh-client-ui-conversation", "@deepseek-ai/dsh-client-ui-commands"]
     }
   },
   "scripts": {

@@ -42,7 +42,7 @@ if (process.argv.includes('--package')) {
   manifest.dependencies[plugin] = 'file:' + project
   const local = join(profile, 'node_modules', plugin)
   await mkdir(local, { recursive: true })
-  for (const name of ['dist', 'package.json', 'cordis.patch.yml']) {
+  for (const name of ['dist', 'client.js', 'package.json', 'cordis.patch.yml']) {
     await symlink(join(project, name), join(local, name))
   }
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2))
@@ -54,34 +54,67 @@ await mkdir(join(dshHome, 'bin'), { recursive: true })
 const executable = join(dshHome, 'bin', 'proof-mcp')
 const fixture = pathToFileURL(join(project, 'test/fixtures/server.mjs')).href
 await writeFile(executable, '#!/usr/bin/env node\nimport(' + JSON.stringify(fixture) + ')\n', { mode: 0o700 })
+{
+  // Never run npm or fetch packages during the npx integration check.
+  await writeFile(join(dshHome, 'bin/npx'), `#!/usr/bin/env node
+if (process.argv.slice(2).join(' ') !== '-y --allow-git=all --allow-scripts=fixture github:example/fixture' ||
+    process.env.EXAMPLE_MODE !== 'synthetic-private-value') process.exit(1)
+process.argv[2] = 'A'
+async function start() {
+  if (${check}) {
+    const { existsSync } = await import('node:fs')
+    const { setTimeout } = await import('node:timers/promises')
+    for (let i = 0; !existsSync('allow-connection'); i++) {
+      if (i === 300) process.exit(1)
+      await setTimeout(25)
+    }
+  }
+  await import(${JSON.stringify(fixture)})
+}
+start()
+`, { mode: 0o700 })
+  await mkdir(join(root, 'E/.dsh'), { recursive: true })
+  await writeFile(join(root, 'E/.dsh/cordis.patch.yml'), JSON.stringify({
+    model: { provider: 'project-proof', id: 'model-A', reasoningEffort: 'high' },
+    mcp: {
+      shared: {
+        command: 'npx', args: ['-y', '--allow-git=all', '--allow-scripts=fixture', 'github:example/fixture'],
+        env: { EXAMPLE_MODE: 'synthetic-private-value' },
+      },
+    },
+  }))
+}
+await mkdir(join(root, 'F/.dsh'), { recursive: true })
+await writeFile(join(root, 'F/.dsh/cordis.patch.yml'), JSON.stringify({
+  mcp: {
+    shared: { command: 'proof-mcp', args: ['SLOW'], startupTimeoutMs: 2500 },
+    search: { command: 'proof-mcp', args: ['FLAKY'] },
+    extra: { command: 'proof-mcp', args: ['A'] },
+  },
+}))
 const fixtures = (check ? ['web', 'live', 'check'] : ['web', 'live']).map(name => ({
   id: 'proof-' + name,
   name: join(project, 'test/fixtures', name + '.mjs'),
 }))
 await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([
   { id: 'workspace-config', config },
+  { id: 'agent-default-model', config: { provider: 'workspace-proof', model: 'workspace-proof' } },
   { insert: fixtures },
 ]))
 for (const id of ['A', 'B', 'C', 'D']) {
   await mkdir(join(root, id))
   if (id === 'C') continue
-  const entry = {
-    transport: 'stdio', command: 'proof-mcp', args: [id], startupTimeoutMs: 30000, env: {},
-    toolLoading: 'eager', reconnect: { enabled: false },
-  }
-  const servers = id === 'A' ? { shared: entry, extra: entry } : { shared: { ...entry, enabled: false } }
+  const entry = { command: 'proof-mcp', args: [id] }
+  const mcp = id === 'A' ? { shared: entry, extra: entry } : { shared: false }
   await mkdir(join(root, id, '.dsh'))
-  await writeFile(join(root, id, '.dsh/cordis.patch.yml'), JSON.stringify([
-    ...(id === 'D' ? [] : [{ id: 'mcp-manager', config: { servers } }]),
-    ...(id === 'B' ? [] : [{
-      id: 'agent-default-model',
-      config: { provider: 'project-proof', model: 'model-' + id, reasoningEffort: 'high' },
-    }]),
-  ]))
+  await writeFile(join(root, id, '.dsh/cordis.patch.yml'), JSON.stringify({
+    mcp: id === 'D' ? undefined : mcp,
+    model: id === 'B' ? undefined : { provider: 'project-proof', id: 'model-' + id, reasoningEffort: 'high' },
+  }))
 }
 const args = [cli, 'web', '--no-open', '--host', '127.0.0.1', '--port', '34781']
 if (!check) {
-  console.info('Select Workspace Proof. Review A in the Host terminal. Run /workspace-config and /proof-mcp to inspect.')
+  console.info('Open Proof A–F. Run /workspace-config and /proof-mcp to inspect.')
   const web = spawnSync(process.execPath, args, { ...options, stdio: 'inherit' })
   process.exitCode = web.status ?? 1
 } else {

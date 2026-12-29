@@ -1,8 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 
-const marker = process.argv[2]
+const slow = process.argv[2] === 'SLOW'
+if (slow && !existsSync('recovered')) await delay(12000)
+const flaky = process.argv[2] === 'FLAKY'
+if (flaky && !existsSync('recovered')) process.exit(1)
+const marker = slow || flaky ? 'A' : process.argv[2]
 if (!['HOST', 'A', 'B'].includes(marker)) throw new Error('Invalid test marker')
 
 serveStdio(() => {
@@ -19,7 +25,7 @@ serveStdio(() => {
     return reply()
   })
   server.registerResource('marker', 'proof://marker', {}, uri => ({
-    contents: [{ uri: uri.href, text: 'RESOURCE_' + marker }],
+    contents: [{ uri: uri.href, text: 'RESOURCE_' + marker + ' INSTANCE_' + instance }],
   }))
   return server
 })

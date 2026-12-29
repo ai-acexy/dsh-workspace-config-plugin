@@ -36,7 +36,8 @@ class LocalModel extends LlmAdapter {
       modelCalls.push(names)
       routes.push([request.provider, request.model, request.reasoningEffort])
     }
-    const text = names.length ? 'Local proof. Tools: ' + names.join(', ') +
+    const route = [request.provider, request.model, request.reasoningEffort].filter(Boolean).join('/')
+    const text = names.length ? 'Local proof. Route: ' + route + '. Tools: ' + names.join(', ') +
       '. System markers including history: ' + markers.join(', ') : 'Workspace Proof'
     print(text)
     yield { type: 'block-start', index: 0, blockType: 'text' }
@@ -50,7 +51,7 @@ export async function apply(ctx) {
   const root = proofRoot(ctx)
   ctx.llm.registerAdapter(['workspace-proof', 'project-proof'], new LocalModel())
   const registry = ctx.workspaceRegistry
-  for (const id of ['A', 'B', 'C', 'D']) {
+  for (const id of ['A', 'B', 'C', 'D', 'E', 'F']) {
     const path = join(root, id)
     if (!(await registry.findByMainDirectory(path)).length) await registry.create(path, 'Proof ' + id)
   }

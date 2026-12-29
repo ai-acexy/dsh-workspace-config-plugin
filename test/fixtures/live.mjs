@@ -19,7 +19,7 @@ export function apply(ctx) {
   async function check(agent) {
     const workspace = registry.resolveBySession(agent.session.id)
     const path = workspace && registry.environments.mainDirectory(workspace.defaultEnvironmentId)
-    const id = ['A', 'B', 'C'].find(value => join(root, value) === path)
+    const id = ['A', 'B', 'C', 'D', 'E', 'F'].find(value => join(root, value) === path)
     if (!id || agent.session.header.cwd !== path || agent.session.header.origin) throw new Error('Owner')
     const { servers: entries } = await readSnapshot(path)
     const inherited = ctx.mcpManager.list().filter(item => item.configured).map(item => item.name)

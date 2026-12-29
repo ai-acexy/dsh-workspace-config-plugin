@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PassThrough } from 'node:stream'
 import test from 'node:test'
-import { confirmLaunch, resolveLaunch } from '../dist/review.js'
+import { resolveLaunch, unchanged } from '../dist/review.js'
 
 test('require one exact Host rule and explicit permission for Agent tools', async () => {
   await mkdir('.cache', { recursive: true })
@@ -37,42 +36,36 @@ test('require one exact Host rule and explicit permission for Agent tools', asyn
   }
 })
 
-function terminal() {
-  const input = new PassThrough()
-  const output = new PassThrough()
-  input.isTTY = output.isTTY = true
-  let review = ''
-  output.on('data', chunk => { review += chunk })
-  return {
-    input, output,
-    challenge() {
-      const match = review.match(/Type ([0-9a-f]{8}) to authorize/)
-      assert.ok(match)
-      assert.match(review, /common inherit/)
-      return match[1]
-    },
+test('validate npx package arguments and env names without running packages', async () => {
+  await mkdir('.cache', { recursive: true })
+  const home = await mkdtemp(join(process.cwd(), '.cache', 'npx-'))
+  const root = join(home, 'workspace')
+  await mkdir(root)
+  await mkdir(join(home, 'bin'))
+  const executable = join(home, 'bin/npx')
+  const cli = join(home, 'node_modules/npm/bin/npx-cli.js')
+  await mkdir(join(home, 'node_modules/npm/bin'), { recursive: true })
+  await writeFile(cli, 'inert fixture', { mode: 0o700 })
+  await symlink(cli, executable)
+  const server = { name: 'demo', enabled: true, command: 'npx', args: ['-y', 'github:example/fixture'],
+    env: { EXAMPLE_MODE: 'private-marker' } }
+  const resolve = (changes, rules) => resolveLaunch(root, { ...server, ...changes }, rules, home)
+  for (const flags of [['--allow-git', '--allow-scripts=fixture'], ['--allow-git=all', '--allow-scripts=*']]) {
+    const args = ['-y', ...flags, 'github:example/fixture']
+    assert.deepEqual((await resolve({ args })).args, [cli, ...args])
   }
-}
-
-test('bind the terminal answer to a single pending review and reject cancellation or replay', async () => {
-  const owner = { id: 'test', environment: 'local' }
-  const ask = (io, signal = new AbortController().signal) =>
-    confirmLaunch(owner, [], ['common inherit'], signal, io.input, io.output)
-  const first = terminal()
-  const pending = ask(first)
-  assert.equal(await ask(terminal()), false)
-  const code = first.challenge()
-  first.input.write(code + '\n')
-  assert.equal(await pending, true)
-  const next = terminal()
-  const repeat = ask(next)
-  next.input.write(code + '\n')
-  assert.equal(await repeat, false)
-  const controller = new AbortController()
-  const cancelled = ask(terminal(), controller.signal)
-  controller.abort()
-  assert.equal(await cancelled, false)
-  const pipe = terminal()
-  pipe.input.isTTY = false
-  assert.equal(await ask(pipe), false)
+  for (const args of [['-c', 'example'], ['--package', 'demo', 'sh'], ['--registry=x', 'demo'], ['../demo'], []]) {
+    await assert.rejects(resolve({ args }), /Unsupported npx/)
+  }
+  for (const key of ['Path', 'NODE_OPTIONS', 'NPM_CONFIG_SCRIPT_SHELL', 'DYLD_INSERT_LIBRARIES']) {
+    await assert.rejects(resolve({ env: { [key]: 'demo' } }), /Reserved env/)
+  }
+  const rule = { root, executable, server: server.name, args: server.args, preset: 'standard', allowAgentTools: true }
+  await assert.rejects(resolve({}, [rule]), /No trusted Host rule/)
+  const launch = await resolve({}, [{ ...rule, envNames: ['EXAMPLE_MODE'] }])
+  assert.equal(launch.executable, process.execPath)
+  assert.deepEqual(launch.args, [cli, ...server.args])
+  assert.equal(unchanged(launch), true)
+  await writeFile(cli, 'changed inert fixture')
+  assert.equal(unchanged(launch), false)
 })

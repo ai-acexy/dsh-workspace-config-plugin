@@ -10,10 +10,8 @@ async function harness(t, debug = false) {
   await mkdir(join(root, '.dsh'))
   const file = join(root, '.dsh', 'cordis.patch.yml')
   await writeFile(file, `
-- id: mcp-manager
-  config:
-    servers:
-      shared: {transport: stdio, command: synthetic-marker}
+mcp:
+  shared: {command: synthetic-marker}
 `)
   const events = new Map()
   const warnings = []

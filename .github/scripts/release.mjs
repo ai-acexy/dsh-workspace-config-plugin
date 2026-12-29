@@ -18,7 +18,21 @@ export function checkVersion(manifest, tag) {
   assert.equal(manifest.version.split('.').slice(0, 2).join('.'), manifest.engines.dsh.split('.').slice(0, 2).join('.'))
   assert.equal(manifest.publishConfig.access, 'public')
   assert.equal(manifest.publishConfig.registry, registry)
+  assert.equal(manifest.repository.url, 'git+https://github.com/ai-acexy/dsh-workspace-config-plugin.git')
+  assert.equal(manifest.exports['./client'], './client.js')
+  assert.equal(manifest.dsh.client.platform, 'web')
+  assert.equal(manifest.dsh.bundle.patch, 'cordis.patch.yml')
   assert.ok(!manifest.private)
+}
+
+export function checkFiles(list) {
+  const required = ['package.json', 'cordis.patch.yml', 'client.js', 'dist/index.js', 'dist/index.d.ts',
+    'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png']
+  for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
+  for (const entry of list) {
+    assert.ok(entry.startsWith('package/') &&
+      (required.includes(entry.slice(8)) || /^package\/dist\/[\w-]+(?:\.js|\.d\.ts)$/.test(entry)), entry)
+  }
 }
 
 function readPackage(tag) {
@@ -28,13 +42,7 @@ function readPackage(tag) {
   if (tag) assert.ok(readFileSync('.github/releases/' + tag + '.md', 'utf8').trim())
   const file = './acexy-dsh-workspace-config-plugin-' + version + '.tgz'
   const list = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n')
-  const required = ['package.json', 'cordis.patch.yml', 'dist/index.js', 'dist/index.d.ts',
-    'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png']
-  for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
-  for (const entry of list) {
-    assert.ok(entry.startsWith('package/') &&
-      (required.includes(entry.slice(8)) || /^package\/dist\/[\w-]+(?:\.js|\.d\.ts)$/.test(entry)), entry)
-  }
+  checkFiles(list)
   const packed = execFileSync('tar', ['-xOzf', file, 'package/package.json'], { encoding: 'utf8' })
   assert.deepEqual(JSON.parse(packed), manifest)
   return { version, file, integrity: integrity(readFileSync(file)) }

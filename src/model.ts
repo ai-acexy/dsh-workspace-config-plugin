@@ -2,6 +2,12 @@ import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 
 export type ModelStatus = 'workspace' | 'session' | 'unavailable'
 
+// The selection event is published synchronously by session.append().
+const applying = new WeakSet<Agent>()
+export function applyingWorkspaceModel(agent: Agent) {
+  return applying.has(agent)
+}
+
 function hasSelection(agent: Agent): boolean {
   const view = agent.ctx.sessionProjections.getProjections(agent.session, ['modelSelection'])
   const selection = view.values.modelSelection
@@ -16,7 +22,7 @@ export function matchesModel(agent: Agent, model: ModelSelection): boolean {
 }
 
 // DSH records session choices durably. Never write profile defaults or replace a
-// choice made while the provider catalog or workspace approval was pending.
+// choice made while the provider catalog was pending.
 export async function applyDefaultModel(agent: Agent, model: ModelSelection, signal: AbortSignal,
   valid: () => boolean): Promise<ModelStatus> {
   if (hasSelection(agent)) return 'session'
@@ -38,7 +44,12 @@ export async function applyDefaultModel(agent: Agent, model: ModelSelection, sig
     if (signal.aborted || !valid()) throw new Error('Stale workspace model')
     if (hasSelection(agent)) return 'session'
     if (!available || deadline.aborted) return 'unavailable'
-    agent.model.select(model)
+    applying.add(agent)
+    try {
+      agent.model.select(model)
+    } finally {
+      applying.delete(agent)
+    }
     return 'workspace'
   } finally {
     deadline.removeEventListener('abort', cancel)
