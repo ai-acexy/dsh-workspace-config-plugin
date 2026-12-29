@@ -32,14 +32,16 @@ test('disabled-only patch still requests local suppression', () => {
   assert.equal(planServers(entries, new Set()).get('github'), 'inactive')
 })
 
-test('accept bounded deadlines and literal environment values', () => {
-  const timeouts = { startupTimeoutMs: 300000, toolCallTimeoutMs: 15000, closeTimeoutMs: 1000 }
-  const env = { EXAMPLE_MODE: 'demo', EXAMPLE_EMPTY: '' }
-  const { servers: [entry] } = parsePatch(patch({ sample: {
-    command: 'npx', args: ['-y', 'github:example/fixture'], ...timeouts, env,
-  } }))
-  assert.deepEqual(entry.timeouts, timeouts)
-  assert.deepEqual(entry.env, env)
+test('accept stdio paths, literal arguments, environment and DSH timer range', () => {
+  const timeouts = { startupTimeoutMs: 600000, toolCallTimeoutMs: 120000, closeTimeoutMs: 10000 }
+  const env = { NPM_CONFIG_CACHE: '/example/cache', 'my-var': '${value}', MULTI: 'one\ntwo', EMPTY: '' }
+  const args = ['-c', 'first\nsecond', '${credential:X}', '{{literal}}', 'a b', '']
+  for (const command of ['npx', '../server', './bin/my server', '/opt/example/server']) {
+    const { servers: [entry] } = parsePatch(patch({ sample: {
+      transport: 'stdio', command, args, ...timeouts, env,
+    } }))
+    assert.deepEqual(entry, { name: 'sample', enabled: true, command, args, env, timeouts })
+  }
 })
 
 test('model and mcp work alone or in either order', () => {
@@ -77,13 +79,14 @@ test('report unsupported HTTP by name without disclosing values', () => {
 
 test('reject the entire patch on malformed or unsafe data', () => {
   for (const bad of [
-    { env: { 'bad-name': '.' } }, { env: { TEST: 1 } }, { env: { TEST: '${value}' } },
-    { enabled: 'true' }, { args: ['${credential:X}'] }, { args: [3] },
-    { toolLoading: 'on-demand' }, { cwd: '..' }, { headers: { a: 'b' } }, { transport: 'stdio' }, { enabled: false },
-    { startupTimeoutMs: 300001 }, { toolCallTimeoutMs: 60001 }, { closeTimeoutMs: 5001 },
+    { env: { 'bad=name': '.' } }, { env: { TEST: 1 } }, { env: { TEST: 'bad\0value' } },
+    { env: { '': 'empty' } }, { env: { 'bad\0name': 'x' } },
+    { enabled: 'true' }, { args: ['bad\0arg'] }, { args: [3] },
+    { toolLoading: 'on-demand' }, { cwd: '..' }, { headers: { a: 'b' } }, { enabled: false },
+    { startupTimeoutMs: 2147483648 }, { toolCallTimeoutMs: 2147483648 }, { closeTimeoutMs: 2147483648 },
     { startupTimeoutMs: 0 }, { closeTimeoutMs: 1.5 }, { toolCallTimeoutMs: '10' },
     { reconnect: { enabled: true } }, { reconnect: { enabled: false, extra: true } },
-    { command: '../server' }, { command: 'run command' }, { transport: 'invalid' },
+    { command: '' }, { command: '  ' }, { command: 'bad\0path' }, { transport: 'invalid' },
   ]) {
     assert.throws(() => parsePatch(patch({ valid: server, bad: { ...server, ...bad } })))
   }

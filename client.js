@@ -402,7 +402,8 @@ window.__ModuleLoader__.load({
                 tools.map(tool => mention(name + '/' + tool, tool))))
           }
           function authorization() {
-            const dynamic = review.items.some(item => ['npx', 'uvx'].includes(item.command))
+            const dynamic = review.items.some(item =>
+              ['npx', 'npm', 'pnpm', 'yarn', 'bunx', 'uv', 'uvx'].includes(item.command.split('/').pop()))
             return h('div', { className: 'panel review' },
               h('strong', null, t('warning')),
               dynamic && h('div', { className: 'muted' }, t('dynamic')),

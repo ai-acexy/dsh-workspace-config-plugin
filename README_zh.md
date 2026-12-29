@@ -132,7 +132,7 @@ npm pack --ignore-scripts --silent
 
 在项目的 `.dsh/cordis.patch.yml` 中，用 `mcp.<服务名>` 配置本地服务。`command`、`args`、`env` 和超时字段沿用 [DSH 官方 stdio 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.zh.md)的写法。
 
-已有全局配置时，可从 `config.servers.<服务名>` 复制这些字段。`command` 只填程序名，`env` 只填普通字符串，不支持凭据模板。插件固定使用 stdio，在项目根目录运行，请省略 `transport` 和 `cwd`。
+可以从 `config.servers.<服务名>` 复制这些字段，也可以参考下面的示例。`command` 支持程序名、绝对路径或相对项目根目录的路径。服务在项目根目录运行，省略 `cwd`，`transport: stdio` 可选。
 
 **用 npx 只读访问项目文件**
 
@@ -145,6 +145,8 @@ mcp:
     args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
     startupTimeoutMs: 120000
 ```
+
+要复用 npm 缓存，可在 `files` 下添加 `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }`，路径换成 `npm config get cache` 的输出。
 
 **用 uvx 转换时区**
 
@@ -226,17 +228,11 @@ model:
 <details>
 <summary>MCP 程序、环境变量和超时</summary>
 
-服务在项目根目录运行。`command` 填程序名，`args` 填字符串数组。仅支持本地 stdio 服务。`env` 使用字符串键值对。面板会显示参数，只显示环境变量名。请勿在参数或配置中写入密钥，也不要设置 `PATH`、`NODE_OPTIONS` 等保留变量。
+`args` 中每个参数单独写成一个字符串，`env` 使用字符串键值对。插件按原值传递，不展开模板。授权面板显示参数和环境变量名，请在项目文件中核对变量值。请勿在文件里保存密钥。
 
-使用 `node` 或 `python3` 时，第一个参数应是项目内的入口文件。不支持内联脚本。使用 `npx` 或 `uvx` 时可能下载并执行软件包。即使命令不变，依赖内容也可能变化。来源不确定时选 **暂不加载**。
+使用程序名时，插件依次查找 `$DSH_HOME/bin`、DSH 进程的 `PATH` 和常见系统目录。指定 `env.PATH` 后仅按该路径查找。`npx`、`uvx` 等启动器可能下载并执行软件包，包的内容可能变化。
 
-默认依次在 `$DSH_HOME/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 和 `/usr/bin` 查找程序。Web 查找 `npx` 时还会在第一项之后检查 Node 所在目录。Desktop 使用 npm 的 `npx` 链接时，同目录需有独立的 `node`。
-
-| 服务字段 | 默认值（毫秒） | 上限（毫秒） |
-| --- | ---: | ---: |
-| `startupTimeoutMs` | 60000 | 300000 |
-| `toolCallTimeoutMs` | 60000 | 60000 |
-| `closeTimeoutMs` | 5000 | 5000 |
+超时使用正整数，单位为毫秒。启动超时 `startupTimeoutMs` 和工具调用超时 `toolCallTimeoutMs` 默认均为 60000，关闭超时 `closeTimeoutMs` 默认为 5000。
 
 </details>
 

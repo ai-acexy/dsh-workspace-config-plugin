@@ -132,7 +132,7 @@ Start a new chat in the same project to see the saved choice. Existing chats kee
 
 Define each local server under `mcp.<name>` in the project's `.dsh/cordis.patch.yml`. The `command`, `args`, `env` and timeout fields follow [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md).
 
-You can copy those fields from a global entry under `config.servers.<name>`. Use a program name for `command` and plain strings for `env`. Credential templates are unsupported. The plugin runs stdio servers in the project root, so omit `transport` and `cwd`.
+Copy these fields from `config.servers.<name>` or start with an example below. `command` accepts a program name, an absolute path or a path relative to the project root. The plugin runs each server there. Omit `cwd`. `transport: stdio` is optional.
 
 **Read project files with npx**
 
@@ -145,6 +145,8 @@ mcp:
     args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
     startupTimeoutMs: 120000
 ```
+
+To use an existing npm cache, add `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }` under `files`. Use the path from `npm config get cache`.
 
 **Convert time zones with uvx**
 
@@ -226,17 +228,11 @@ To keep project settings read-only, add the following to your **DSH profile patc
 <details>
 <summary>MCP programs, environment variables and timeouts</summary>
 
-The plugin runs local stdio servers in the project root. Set `command` to a program name and `args` to an array of strings. Use string pairs for `env`. The panel shows arguments and environment variable names. It hides variable values. Keep secrets out of arguments and configuration. Omit reserved variables such as `PATH` and `NODE_OPTIONS`.
+Pass each argument as a separate string in `args`. Set `env` to a map of strings. The plugin passes these values to the process without expanding templates. The panel shows arguments and variable names. Check the values in the project file before approving. Keep secrets out of the file.
 
-For `node` or `python3`, pass an entry file inside the project as the first argument. Inline scripts are unsupported. Both `npx` and `uvx` can download and run packages. Dependencies can change even when the command stays the same. Choose **Not now** if you are unsure of the source.
+For program names, the plugin checks `$DSH_HOME/bin`, the DSH process's `PATH`, then common system directories. Setting `env.PATH` replaces this search. Launchers such as `npx` and `uvx` can download and run packages whose contents may change.
 
-The default program search order is `$DSH_HOME/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. For `npx`, Web also checks the Node directory after the first entry. Desktop requires a standalone `node` beside npm's `npx` symlink.
-
-| Server field | Default (ms) | Maximum (ms) |
-| --- | ---: | ---: |
-| `startupTimeoutMs` | 60000 | 300000 |
-| `toolCallTimeoutMs` | 60000 | 60000 |
-| `closeTimeoutMs` | 5000 | 5000 |
+Timeouts use positive whole milliseconds. The defaults are 60000 for startup (`startupTimeoutMs`), 60000 for each tool call (`toolCallTimeoutMs`) and 5000 for shutdown (`closeTimeoutMs`).
 
 </details>
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -24,9 +24,8 @@ export async function apply(ctx, { profileName }) {
       frame.match(/dsh-[\w-]+\/lib\/[\w-]+\.(?:js|mjs):\d+/)?.[0]).filter(Boolean)
     console.info('CHECK agent-error ' + stage + ' ' + error.name + ' ' + error.code + ' ' + frames?.join(' '))
   })
-  async function create(id, preset = 'standard', previous, deny = []) {
-    const cwd = join(root, id)
-    const [owner] = await ctx.workspaceRegistry.findByMainDirectory(cwd)
+  async function create(id, preset = 'standard', previous, deny = [], cwd = join(root, id)) {
+    const [owner] = await ctx.workspaceRegistry.findByMainDirectory(join(root, id))
     const options = {
       agentOptions: { provider: 'workspace-proof', model: 'workspace-proof' },
       async setup(scope) {
@@ -240,10 +239,12 @@ export async function apply(ctx, { profileName }) {
     assert.deepEqual(ctx.agentDefaultModel.currentSelection(), hostDefault)
     step('workspace-mcp-npx-env')
     const directory = join(root, 'E')
-    const e = await create('E')
+    const e = await create('E', 'standard', undefined, [], join(root, 'E-alias'))
     await waitFor(() => snapshot(e)?.review)
-    assert.deepEqual(snapshot(e).review.items[0].envNames, ['EXAMPLE_MODE'])
-    assert.doesNotMatch(JSON.stringify(snapshot(e)), /synthetic-private-value/)
+    assert.equal(e.agent.session.header.cwd, join(root, 'E-alias'))
+    assert.equal(snapshot(e).review.root, directory)
+    assert.deepEqual(snapshot(e).review.items[0].envNames, ['EXAMPLE_MODE', 'NPM_CONFIG_CACHE'])
+    assert.doesNotMatch(JSON.stringify(snapshot(e)), /synthetic-private-value|fixture\/cache\/npm/)
     if (!restart) {
       step('model-before-mcp-ready')
       await waitFor(() => e.agent.model.current()?.model === 'model-A')
@@ -258,12 +259,18 @@ export async function apply(ctx, { profileName }) {
     assert.ok(!(await request(e)).includes('mcp__shared__host_only'))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-A', 'high'])
     if (restart) {
+      step('workspace-alias-changed')
+      await rename(join(root, 'E-alias'), join(root, 'E-previous'))
+      await symlink(join(root, 'F'), join(root, 'E-alias'))
+      assert.equal(await call(e, ping), 'blocked')
+      assert.notEqual(await call(e2, ping), 'blocked')
+      step('cache-path-changed')
       const file = join(directory, '.dsh/cordis.patch.yml')
       const content = await readFile(file, 'utf8')
-      await writeFile(file, content.replace('synthetic-private-value', 'changed-private-value'))
-      assert.equal(await call(e, ping), 'blocked')
-      assert.match(await command(e, 'workspace reload'), /pending/)
-      assert.doesNotMatch(JSON.stringify(snapshot(e)), /changed-private-value/)
+      await writeFile(file, content.replace('/fixture/cache/npm', '/fixture/changed-cache/npm'))
+      assert.equal(await call(e2, ping), 'blocked')
+      assert.match(await command(e2, 'workspace reload'), /pending/)
+      assert.doesNotMatch(JSON.stringify(snapshot(e2)), /changed-cache/)
     }
     const remembered = { provider: 'project-proof', model: 'model-D', reasoningEffort: 'high' }
     const memoryRoot = join(root, 'G')
@@ -620,23 +627,32 @@ export async function apply(ctx, { profileName }) {
     assert.equal(await call(a2, 'mcp__common__ping'), 'blocked')
     assert.ok(![global, 'blocked'].includes(await call(a2, ping)))
     await panel(a2, 'disable')
-    step('no-terminal')
+    step('authorized-project-launcher')
     const folder = join(root, 'C/.dsh')
     await mkdir(folder)
+    await symlink(process.execPath, join(folder, 'local-mcp'))
     const shared = { command: 'proof-mcp', args: ['A'] }
     const common = false
-    await writeFile(join(folder, 'cordis.patch.yml'), JSON.stringify({ mcp: { shared, common } }))
+    const local = {
+      transport: 'stdio', command: 'local-mcp',
+      args: ['--no-warnings', fileURLToPath(new URL('./server.mjs', import.meta.url)), 'A'],
+      env: { PATH: '.dsh', NODE_OPTIONS: '--no-warnings' },
+    }
+    await writeFile(join(folder, 'cordis.patch.yml'), JSON.stringify({ mcp: { shared: local, common } }))
     assert.match(await command(c, 'workspace reload'), /pending/)
+    assert.equal(snapshot(c).review.items[0].executable, join(folder, 'local-mcp'))
+    assert.deepEqual(snapshot(c).review.items[0].args, local.args)
     assert.match(await decide(c), /ready connected=1 disabled=1/)
     assert.ok(!(await request(c)).includes('mcp__shared__host_only'))
     assert.equal(await call(c, 'mcp__common__ping'), 'blocked')
     assert.ok(visible(a2, 'mcp__common__ping'))
     step('mixed-blocked-launch')
+    const missing = { command: './missing-fixture', args: ['A'] }
     await writeFile(join(folder, 'cordis.patch.yml'), JSON.stringify({
-      mcp: { shared: { ...shared, command: 'npx', args: ['-c', 'fixture'] }, common },
+      mcp: { shared: missing, common },
     }))
     const mixed = await create('C')
-    assert.match(await command(mixed, 'workspace reload'), /blocked by Host policy/)
+    assert.match(await command(mixed, 'workspace reload'), /executable unavailable/)
     assert.ok(!(await request(mixed)).includes('mcp__common__ping'))
     assert.equal(await call(mixed, 'mcp__common__ping'), 'blocked')
     assert.equal(await call(mixed, ping), global)
@@ -645,11 +661,11 @@ export async function apply(ctx, { profileName }) {
     step('model-with-blocked-mcp')
     await writeFile(join(root, 'D/.dsh/cordis.patch.yml'), JSON.stringify({
       model: { provider: 'project-proof', id: 'model-D', reasoningEffort: 'high' },
-      mcp: { remote: { url: 'https://example.invalid' }, extra: { ...shared, env: { NODE_OPTIONS: 'blocked' } } },
+      mcp: { remote: { url: 'https://example.invalid' }, extra: missing },
     }))
     const partial = await create('D')
     const status = await panel(partial, 'enable')
-    assert.match(status, /degraded .*model=workspace.*mcp\.remote: HTTP is unsupported.*Reserved env name/)
+    assert.match(status, /degraded .*model=workspace.*mcp\.remote: HTTP is unsupported.*executable unavailable/)
     assert.ok(!(await request(partial)).includes(extra))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-D', 'high'])
     step('unsupported-effort')
@@ -664,13 +680,13 @@ export async function apply(ctx, { profileName }) {
     step('blocked-only')
     const dPatch = join(root, 'D/.dsh/cordis.patch.yml')
     await writeFile(dPatch, JSON.stringify({ mcp: {
-      only: { ...shared, env: { NODE_OPTIONS: 'blocked' } },
+      only: missing,
     } }))
     const denied = await create('D')
     await denied.agent.whenIdle()
     assert.equal(snapshot(denied).phase, 'blocked')
     assert.deepEqual(snapshot(denied).services, [{ name: 'only', state: 'blocked', tools: [] }])
-    assert.match(await command(denied, 'workspace'), /Reserved env name/)
+    assert.match(await command(denied, 'workspace'), /executable unavailable/)
     step('disable-during-startup')
     await writeFile(dPatch, JSON.stringify({ mcp: {
       shared: { command: 'proof-mcp', args: ['SLOW'], startupTimeoutMs: 10000 },
