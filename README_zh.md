@@ -31,7 +31,7 @@
 
 ### Web（npx）
 
-安装 Node.js 后即可使用 `npx`，无需全局安装 `dsh` 或 `pnpm`。插件保存在 Web Profile 中，日常使用只需启动 Web。
+安装 Node.js 后即可使用 `npx`，无需全局安装 `dsh` 或 `pnpm`。插件保存在 Web Profile 中。
 
 **安装或更新插件**
 
@@ -39,10 +39,14 @@
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 ```
 
+如果 `@latest` 仍装到旧包，请等新包发布满 24 小时后重试。提前指定新包可能让 pnpm 写入 `minimumReleaseAgeExclude` 例外。
+
 **启动 Web**
 
+如果 Web 已在运行，先按 `Ctrl+C` 停止。启动时保留 `pnpm`，DSH 才能在界面中检查插件更新。
+
 ```sh
-npx -y @deepseek-ai/dsh@latest web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
 ```
 
 **卸载插件**

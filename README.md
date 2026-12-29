@@ -31,7 +31,7 @@ Use the `standard` preset in a local DeepSeek Harness (DSH) workspace. Install t
 
 ### Web with npx
 
-With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile, so you can start Web directly after installation.
+With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile.
 
 **Install or update the plugin**
 
@@ -39,10 +39,14 @@ With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global in
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 ```
 
+If `@latest` picks an older build, retry after pnpm’s default 24-hour waiting period. Pinning a new build can add a `minimumReleaseAgeExclude` exception.
+
 **Start Web**
 
+Stop any running Web session with `Ctrl+C` first. Keep `pnpm` in the launch command so DSH can check for plugin updates.
+
 ```sh
-npx -y @deepseek-ai/dsh@latest web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
 ```
 
 **Uninstall the plugin**
