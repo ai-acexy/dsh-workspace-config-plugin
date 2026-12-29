@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+
+const script = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+
+function setup() {
+  let source
+  let messages
+  let active = 'en'
+  let generation = {}
+  const views = new Map()
+  const sessions = new Map()
+  let notice
+  const states = []
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState: initial => [states.length ? states.shift() : initial, () => {}],
+    useRef: current => ({ current }),
+    useEffect() {},
+  }
+  const ctx = {
+    locale: {
+      register(_, values) { messages = values },
+      getLocale: () => ({ active }),
+      bind: () => (key, params) => messages[active][key].replace(/\{(\w+)\}/g, (_, name) => params[name]),
+    },
+    effect: setup => setup(),
+    slots: { inject(_, install) { install() }, register(_, component) { notice = component } },
+    remote: { $on() {} },
+    inputTriggers: { registerSource(value) { source = value } },
+    sessions: { binding: id => sessions.get(id), subagentAddress: () => undefined },
+    connection: {
+      generation: { getSnapshot: () => generation, subscribe() {} },
+      rpc: { async call(channel, method, id) {
+        assert.equal(channel, '/workspace-config')
+        assert.equal(method, 'list')
+        return { ok: true, value: await views.get(id) }
+      } },
+    },
+  }
+  runInNewContext(script, { window: { __ModuleLoader__: {
+    load({ factory }) { factory(() => React).apply(ctx) },
+  } } })
+  const signal = new AbortController().signal
+  const candidates = (sessionId, query = '') => source.candidates({ sessionId }, { query, signal })
+  const set = (id, services) => {
+    if (!sessions.has(id)) sessions.set(id, { session: { getSnapshot: () => ({ openState: 'open' }) } })
+    views.set(id, { services })
+  }
+  return {
+    source, candidates, signal, set, messages,
+    panel(phase, services = [], review) {
+      states.push({ workspaceSession: 'A', workspaceId: 'project', phase, services,
+        starting: phase === 'starting', paused: phase === 'paused', review })
+      if (!review) states.push(true)
+      const component = notice({ workspaceSession: 'A', t: ctx.locale.bind() }).children.at(-1)
+      const [, line, body] = component.type(component.props).children
+      const [summary, retryAll, toggle] = line.children
+      return { label: summary.props.title ?? summary.children.at(-1).children[0],
+        color: summary.children[0].props.style.background, name: summary.props['aria-label'], retryAll, toggle, body }
+    },
+    change: value => { generation = value },
+    language: value => { active = value },
+  }
+}
+
+test('the review lists exact arguments, shows all three choices and collapses after deferral', () => {
+  const { language, panel, messages } = setup()
+  const services = [{ name: 'server', state: 'pending', tools: [] }]
+  const review = { id: 'review', root: '/fixture', deferred: false, items: [{
+    name: 'server', action: 'replace', command: 'npx', executable: '/fixture/bin/npx',
+    args: ['example-mcp', '--label', 'a b'], envNames: ['EXAMPLE_MODE'],
+  }] }
+  for (const locale of Object.keys(messages)) {
+    language(locale)
+    const { body, label } = panel('pending', services, review)
+    const text = JSON.stringify(body)
+    assert.equal(label, messages[locale].pending)
+    for (const key of ['later', 'once', 'always', 'replace', 'dynamic']) assert.ok(text.includes(messages[locale][key]))
+    for (const value of ['example-mcp', 'a b', 'EXAMPLE_MODE', review.root]) assert.ok(text.includes(value))
+    assert.ok(!panel('pending', services, { ...review, deferred: true }).body)
+  }
+})
+
+test('the panel distinguishes blocked and suspended settings and permits a pause during startup', () => {
+  const { panel } = setup()
+  const ready = panel('ready')
+  assert.equal(ready.label, 'Active')
+  for (const [phase, label] of [['blocked', 'Blocked'], ['suspended', 'Suspended'],
+    ['degraded', 'Partial'], ['starting', 'Starting'], ['paused', 'Paused']]) {
+    const view = panel(phase)
+    assert.equal(view.label, label)
+    assert.notEqual(view.color, ready.color)
+  }
+  const starting = panel('starting', [{ name: 'slow', state: 'starting', tools: [] }])
+  assert.equal(starting.toggle.children[0], 'Disable')
+  assert.equal(starting.toggle.props.disabled, false)
+  assert.equal(panel('paused').toggle.children[0], 'Enable')
+  const blocked = panel('blocked', [{ name: 'only', state: 'blocked', tools: [] }])
+  assert.equal(blocked.label, 'Blocked')
+  assert.notEqual(blocked.color, ready.color)
+})
+
+test('workspace mentions drill into one server and recheck its exact tool before sending', async () => {
+  const { source, candidates, signal, set } = setup()
+  set('A', [
+    { name: 'shared', state: 'ready', tools: ['ping'] },
+    { name: 'broken', state: 'timeout', tools: [] },
+  ])
+  set('B', [{ name: 'shared', state: 'disabled', tools: [] }])
+  assert.equal(source.trigger, '@')
+  assert.equal((await candidates('B')).length, 0)
+  const [candidate, extra] = await candidates('A')
+  assert.equal(candidate.name, 'shared')
+  assert.equal(extra, undefined)
+  const session = { sessionId: 'A' }
+  assert.equal(source.onPick({ session, candidate, action: 'drill' }).text, '@shared/')
+  const server = source.onPick({ session, candidate }).insert
+  assert.match(await source.codec.serialize(server.ref, signal), /mcp__shared__\*/)
+  const [tool] = await candidates('A', 'shared/')
+  assert.equal(tool.name, 'shared/ping')
+  const { insert } = source.onPick({ session, candidate: tool })
+  assert.equal(source.codec.clipboardText(insert.ref), '@mcp:shared/ping')
+  assert.match(await source.codec.serialize(insert.ref, signal), /mcp__shared__ping/)
+  set('A', [{ name: 'shared', state: 'ready', tools: [] }])
+  await assert.rejects(source.codec.serialize(insert.ref, signal), /unavailable/)
+})
+
+test('a lost or replaced Web connection discards stale workspace candidates', async () => {
+  const { candidates, change, set } = setup()
+  set('A', [{ name: 'one', state: 'ready', tools: ['ping'] }])
+  const pending = candidates('A')
+  change(undefined)
+  assert.equal((await pending).length, 0)
+  assert.equal((await candidates('A')).length, 0)
+  change({})
+  set('A', [{ name: 'two', state: 'ready', tools: ['ping'] }])
+  assert.equal((await candidates('A'))[0].name, 'two')
+})
+
+test('retry all has a short localized label and explains its scope on hover', () => {
+  const { language, panel, messages } = setup()
+  const labels = {
+    en: 'Retry all', zh: '重试全部', ja: 'すべて再試行', es: 'Reintentar todo',
+    fr: 'Tout réessayer', de: 'Alle wiederholen', ru: 'Повторить всё', pt: 'Repetir tudo',
+  }
+  const failed = { name: 'search', state: 'failed', tools: [] }
+  const timeout = { name: 'shared', state: 'timeout', ms: 2500, tools: [] }
+  assert.deepEqual(Object.keys(messages).sort(), Object.keys(labels).sort())
+  for (const [id, label] of Object.entries(labels)) {
+    language(id)
+    assert.ok(!panel('degraded', [failed]).retryAll)
+    const { name, retryAll } = panel('degraded', [failed, timeout])
+    assert.equal(name, messages[id].group + ' 0/2')
+    assert.equal(retryAll.children[0], label)
+    assert.equal(retryAll.props['aria-label'], label)
+    assert.equal(retryAll.props.title, messages[id].scope)
+    assert.equal(retryAll.props['aria-description'], messages[id].scope)
+  }
+})
+
+test('workspace controls and mention counts follow the active Web language', async () => {
+  const { candidates, set, messages, language } = setup()
+  const expected = {
+    en: ['Enable', 'Disable', '1 tool', '2 tools'],
+    zh: ['启用', '停用', '1 个工具', '2 个工具'],
+    ja: ['有効化', '無効化', 'ツール 1 件', 'ツール 2 件'],
+    es: ['Activar', 'Desactivar', '1 herramienta', '2 herramientas'],
+    fr: ['Activer', 'Désactiver', '1 outil', '2 outils'],
+    de: ['Aktivieren', 'Deaktivieren', '1 Tool', '2 Tools'],
+    ru: ['Включить', 'Отключить', '1 инструмент', '2 инструмента'],
+    pt: ['Ativar', 'Desativar', '1 ferramenta', '2 ferramentas'],
+  }
+  set('A', [
+    { name: 'one', state: 'ready', tools: ['ping'] },
+    { name: 'two', state: 'ready', tools: ['ping', 'disconnect'] },
+  ])
+  for (const [id, labels] of Object.entries(expected)) {
+    language(id)
+    const dict = messages[id]
+    for (const key of Object.keys(messages.zh)) assert.ok(dict[key]?.trim(), id + '.' + key)
+    const [one, two] = await candidates('A')
+    assert.equal(one.section, dict.group)
+    assert.deepEqual([dict.enable, dict.disable, one.description, two.description], labels)
+  }
+  language('ru')
+  set('A', [{ name: 'many', state: 'ready', tools: ['a', 'b', 'c', 'd', 'e'] }])
+  assert.equal((await candidates('A'))[0].description, '5 инструментов')
+})

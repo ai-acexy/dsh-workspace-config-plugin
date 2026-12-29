@@ -1,97 +1,215 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/logo.png" width="144" alt="DSH Workspace Config Plugin">
+  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/logo.png" width="112" alt="">
 </p>
 
 <h1 align="center">DSH Workspace Config Plugin</h1>
 
+<p align="center">Give each <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> project its own model, reasoning level and MCP servers.</p>
 <p align="center"><strong>English</strong> · <a href="https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/README_zh.md">简体中文</a></p>
 
-Remember a default model and add, replace or disable MCP servers for each **DSH Web** project.
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/workspace-mcp-en.jpg" width="434" alt="Workspace MCP with all three servers connected and a draft asking @search to find the file upload handler">
+  <br>
+  <sub>Click a server name in Workspace MCP to mention it in your draft.</sub>
+</p>
 
-> **Version 0.4.1 changes the project file format and applies settings without a confirmation prompt.** Review each project before upgrading. Use it only with trusted projects. A project can select the model provider, run programs with Host privileges and download and execute code through `npx`.
+## Features
 
-## How it works
+Use a reasoning model and code search in one project, and a lightweight model and document search in another. Web and Desktop use the project model for new chats and ask before starting project MCP servers for the first time. Everything else inherits DSH defaults.
 
-1. **Read the project configuration.** When DSH attaches a chat to a workspace, the plugin reads `.dsh/cordis.patch.yml` from the project root. Without that file, DSH uses its global settings.
-2. **Apply settings automatically.** Initial setup, detected changes and Web restarts require no terminal confirmation.
-3. **Select the model.** New chats use the workspace default when set. Chats with a manual selection or a previous request keep their model. Start a new chat to use a changed default.
-4. **Apply MCP settings by name.** A matching entry replaces the entire global server definition. A new name adds a server. Unlisted servers stay available. Each Agent connects to its own project servers without affecting other workspaces.
-
-Suppose the global default is Flash and three servers are enabled. Project A uses the example below. Project B has no workspace configuration.
-
-| Setting | Project A | Project B |
-| --- | --- | --- |
-| Default model for new chats | Pro | Flash |
-| `search` | Project-specific read-only search | Global search |
-| `reports` | Disabled | Global reports |
-| `git` | Global server | Global server |
+- **Remember your model.** Change the model or reasoning level in a chat to save it for that project.
+- **Customize MCP by project.** Add, replace or disable individual servers and inherit the rest. Each Agent has its own connections to project servers.
+- **Manage tools from chat.** Review and approve servers, retry failed connections and mention a server or tool with `@`.
+- **Pause workspace settings.** Restore global MCP servers across the workspace while keeping each chat's selected model.
 
 ## Install
 
-Use DSH `0.4.0-rc.1` with a local Web workspace and the `standard` preset. Check `node -v` first. DSH requires Node.js `^24.22.3 || >=26.13.1`.
+Use the `standard` preset in a local DeepSeek Harness (DSH) workspace. Install the plugin separately in Web and Desktop. Both read the same project file.
 
-Choose one method. Install once per Web profile, then use only the startup command. See [Upgrade](#upgrade) or [Uninstall](#uninstall) to manage an existing installation.
+> [!IMPORTANT]
+> **Use only with trusted projects.** A project can automatically select a configured model provider. Approved MCP programs run with DSH permissions and may access local files and the network.
 
-### With npx
+### Web with npx
 
-DSH uses pnpm to install plugins. The first command makes both `pnpm` and `dsh` available for that invocation without a global install. Use `npx` again to start Web.
+With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile, so you can start Web directly after installation.
+
+**Install or update the plugin**
 
 ```sh
-# Install once
-npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
-
-# Start DSH Web
-npx -y @deepseek-ai/dsh@0.4.0-rc.1 web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 ```
 
-### With dsh and pnpm on PATH
+**Start Web**
 
 ```sh
-# Install once
-dsh plugin --profile web add @acexy/dsh-workspace-config-plugin
+npx -y @deepseek-ai/dsh@latest web
+```
 
-# Start DSH Web
+**Uninstall the plugin**
+
+Stop Web with `Ctrl+C`. Use the package name even if you installed from a local file. Project settings stay in place.
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
+
+**Check installation status**
+
+The list should include `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal.
+
+```sh
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
+```
+
+<details>
+<summary>Short commands if you already have dsh and pnpm</summary>
+
+Install and start Web
+
+```sh
+dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 dsh web
 ```
 
-### First chat
+Stop Web before uninstalling
 
-Open the project root in DSH Web. If the first request depends on a specific model or service, check `/workspace-config` first.
+```sh
+dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
+```
 
-## Configuration
+</details>
 
-Project settings live in `.dsh/cordis.patch.yml` at the project root. To save a model, select it in Web. To configure servers, add `mcp` to the file. Omit `model` or `mcp` to inherit the corresponding global settings.
+### Desktop
+
+Open Desktop once, then quit it completely. Set `DESKTOP_DSH` to the path of the **CLI bundled with Desktop**. Reopen the app after installation.
+
+```sh
+DESKTOP_DSH="/path/to/resources/runtime/cli/bin/dsh"
+"$DESKTOP_DSH" plugin --profile desktop add @acexy/dsh-workspace-config-plugin@latest
+```
+
+<details>
+<summary>Uninstall the Desktop plugin</summary>
+
+Quit Desktop completely. Run this in the terminal where you set `DESKTOP_DSH`, then reopen the app.
+
+```sh
+"$DESKTOP_DSH" plugin --profile desktop remove @acexy/dsh-workspace-config-plugin
+```
+
+</details>
+
+### Local package
+
+<details>
+<summary>Build a .tgz file for Web and Desktop from source</summary>
+
+Run these commands in the root of this repository. The last command prints the package filename.
+
+```sh
+npm ci
+npm run build
+npm pack --ignore-scripts --silent
+```
+
+In either install command, replace the package name and `@latest` after `add` with the absolute path to the generated `.tgz` file.
+
+</details>
+
+## Usage
+
+### Save a project model
+
+Open a project and change the model or reasoning level in a chat. The plugin creates `.dsh/cordis.patch.yml` in the project root if needed and updates only the `model` field.
+
+Start a new chat in the same project to see the saved choice. Existing chats keep their selections. Opening a project or resuming a chat alone leaves the file untouched.
+
+### Configure project MCP servers
+
+Define each local server under `mcp.<name>` in the project's `.dsh/cordis.patch.yml`. The `command`, `args`, `env` and timeout fields follow [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md).
+
+You can copy those fields from a global entry under `config.servers.<name>`. Use a program name for `command` and plain strings for `env`. Credential templates are unsupported. The plugin runs stdio servers in the project root, so omit `transport` and `cwd`.
+
+**Read project files with npx**
+
+This runs the [Filesystem server](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md) in read-only mode. Replace `./src` with an existing directory. The two-minute startup budget allows time for the first download.
 
 ```yaml
-model:
-  provider: deepseek-official
-  id: deepseek-v4-pro
-  reasoningEffort: high
+mcp:
+  files:
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
+    startupTimeoutMs: 120000
+```
 
+**Convert time zones with uvx**
+
+If you have `uvx` installed, this starts the [Time server](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md) with Shanghai as its local time zone.
+
+```yaml
+mcp:
+  time:
+    command: uvx
+    args: ["mcp-server-time", "--local-timezone=Asia/Shanghai"]
+```
+
+**Run a local Node.js server and disable a global server**
+
+This example assumes your project has a stdio MCP server at `tools/search.mjs` that reads `SEARCH_ROOT`. Use your own entry file and environment variable names.
+
+```yaml
 mcp:
   search:
-    command: project-search-mcp
-    args: ["--read-only"]
+    command: node
+    args: ["tools/search.mjs"]
     env:
-      SEARCH_MODE: "local"
+      SEARCH_ROOT: "./src"
   reports: false
 ```
 
-The plugin reads its own YAML format. Legacy `- id:` and `- insert:` lists are unsupported. The plugin leaves these files untouched and reports the error in `/workspace-config`.
+To combine examples, put all entries under **one** `mcp:` key. The example adds `search` or replaces its entire global entry if one exists. Setting `reports: false` disables `reports` only in this project. Remove that line to inherit it again. Unlisted servers keep their global settings.
 
-### Default model
+Save the file and run `/workspace reload` in chat. Then run `/workspace` to check the model source and server status.
 
-Changing the model or reasoning level in Web saves the choice to the current project's `.dsh/cordis.patch.yml` by default. The plugin creates a missing directory or file and adds or updates only `model`. Selecting the default reasoning level removes the previous `reasoningEffort`. Existing chats keep their selections. New chats inherit the saved choice. Opening a project or resuming a chat alone does not write the file.
+### Manage workspace MCP permissions
 
-If the file is tracked, the change appears in your working tree. On invalid YAML or a detected write conflict, the plugin leaves the file intact and reports the failure in `/workspace-config`. DSH Web also saves its own global default. Workspaces without a model override still inherit that default.
+When you first open a project, **Workspace MCP** above the message box lists the servers waiting to start. Check the project directory and expand each entry to review additions, replacements, executable paths, arguments and environment variable names. You can chat before approving anything. Project programs stay stopped. A setting like `reports: false` takes effect immediately because it starts no program.
 
-| Field | Description |
+| Choice | Effect |
 | --- | --- |
-| `model.provider` | Required. ID of a provider configured in DSH. |
-| `model.id` | Required. Model ID available from that provider. |
-| `model.reasoningEffort` | Optional. A reasoning level supported by the model. Omit to use the provider default. |
+| **Not now** | Collapse the list. Open it again whenever you want to review it. |
+| **This chat** | Allow the list for the lifetime of this active chat, including retries. No approval is saved. |
+| **Always allow** | Remember the list for this workspace across chats and restarts. Web and Desktop keep separate approvals. |
 
-For read-only project configuration, disable model saving in the DSH **Web Profile** patch. Keep this setting out of the project file. This setting controls only the plugin's writes to project files.
+Approval covers the entire launch list. Changes to programs, arguments or environment values require a new review. Model changes and YAML formatting alone keep your approval. Choose **Disable** to revoke it.
+
+### Use tools in chat
+
+Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. You can also type `@search` and press `Tab` on the server row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
+
+| Action | Scope |
+| --- | --- |
+| **Retry** / **Retry all** | Reconnect one or all failed servers in this chat. Healthy connections stay open. |
+| `/workspace reload` | Reread the file and rebuild all project connections in this chat, including healthy ones. |
+| **Disable** / **Enable** | Disabling revokes workspace approval, restores global MCP servers and pauses model saving. After enabling, approve the list again to start project servers. |
+
+For model-only projects, the switch appears next to **Workspace settings**. Web and Desktop remember the switch independently across restarts.
+
+## More options
+
+<details>
+<summary>Set a model manually or turn off automatic saving</summary>
+
+Use a provider and model ID configured in DSH. The `reasoningEffort` field is optional.
+
+```yaml
+model:
+  provider: YOUR_PROVIDER
+  id: YOUR_MODEL
+  reasoningEffort: high
+```
+
+To keep project settings read-only, add the following to your **DSH profile patch** for Web or Desktop. Keep it out of the project file.
 
 ```yaml
 - id: workspace-config
@@ -99,70 +217,23 @@ For read-only project configuration, disable model saving in the DSH **Web Profi
     syncModel: false
 ```
 
-### MCP servers
+</details>
 
-Each key under `mcp` names a stdio server. Replace `project-search-mcp` with an installed executable. Set `reports: false` to disable the global `reports` server for this project. Remove that line to inherit it again.
+<details>
+<summary>MCP programs, environment variables and timeouts</summary>
 
-| Field | Description |
-| --- | --- |
-| `command` | Required executable name. |
-| `args` | Array of string arguments. Defaults to an empty array. |
-| `env` | String map sent to this service. Launchers and installation scripts may also read these values. Keep secrets out of version control. |
-| `startupTimeoutMs` | Per-server startup timeout. Default 60000 ms, maximum 300000 ms. |
-| `toolCallTimeoutMs` | Tool call timeout. Default and maximum 60000 ms. |
-| `closeTimeoutMs` | Shutdown timeout. Default and maximum 5000 ms. |
+The plugin runs local stdio servers in the project root. Set `command` to a program name and `args` to an array of strings. Use string pairs for `env`. The panel shows arguments and environment variable names. It hides variable values. Keep secrets out of arguments and configuration. Omit reserved variables such as `PATH` and `NODE_OPTIONS`.
 
-Programs run in the project root. The default search order is `$DSH_HOME/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. For `npx`, the directory containing the running Node executable is checked second. Common npm package names and `github:owner/repo` arguments are supported. HTTP transport, arbitrary shell commands and reserved variables such as `PATH` and `NODE_OPTIONS` are unsupported.
+For `node` or `python3`, pass an entry file inside the project as the first argument. Inline scripts are unsupported. Both `npx` and `uvx` can download and run packages. Dependencies can change even when the command stays the same. Choose **Not now** if you are unsure of the source.
 
-Each Agent starts up to four project servers at a time. For a slow server, set `startupTimeoutMs: 120000` in that server's configuration to allow two minutes. Queued servers get their own timeout when they start. The first message may wait for startup and cleanup to finish.
+The default program search order is `$DSH_HOME/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. For `npx`, Web also checks the Node directory after the first entry. Desktop requires a standalone `node` beside npm's `npx` symlink.
 
-If project servers time out, fail to start or disconnect, **DSH Workspace Config** lists the affected servers above the input, even in an empty chat. Use **Retry** beside one server or **Retry all failed** for the group. **Details** explains the retry scope. Dismissing the notice leaves connections unchanged.
+| Server field | Default (ms) | Maximum (ms) |
+| --- | ---: | ---: |
+| `startupTimeoutMs` | 60000 | 300000 |
+| `toolCallTimeoutMs` | 60000 | 60000 |
+| `closeTimeoutMs` | 5000 | 5000 |
 
-Retries preserve healthy connections and the selected model. An unavailable replacement keeps the same-named global server hidden. Check `/workspace-config` for individual server states, timings and skipped settings. If the configuration or executable changed, use `/workspace-config reload` to apply the new settings. Duplicate server names, malformed YAML and invalid fields invalidate the entire project configuration.
+</details>
 
-## Chat commands
-
-| Command | Action |
-| --- | --- |
-| `/workspace-config` | Check the model source and MCP status. |
-| `/workspace-config retry` | Retry only failed or disconnected project MCP servers in this chat. |
-| `/workspace-config retry shared` | Retry one affected server. Replace `shared` with its configured name. |
-| `/workspace-config reload` | Re-read the patch and rebuild all project MCP connections in this chat, including healthy ones. A paused workspace stays paused. |
-| `/workspace-config enable` | Resume automatic activation for a paused workspace. |
-| `/workspace-config revoke` | Pause automatic activation for this workspace across restarts and restore global MCP settings. Existing chats keep their models. |
-
-## Upgrade
-
-Check that the [latest release](https://github.com/ai-acexy/dsh-workspace-config-plugin/releases/latest) supports your DSH version. Run one of the following commands, then restart DSH Web.
-
-**With npx**
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-```
-
-**With dsh and pnpm on PATH**
-
-```sh
-dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-```
-
-## Uninstall
-
-Removing the plugin affects all workspaces in this Web profile and leaves each project's `.dsh/cordis.patch.yml` intact.
-
-Run one of the following commands, then restart DSH Web.
-
-**With npx**
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@0.4.0-rc.1 dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-**With dsh and pnpm on PATH**
-
-```sh
-dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-[Apache-2.0](https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/LICENSE)
+[Apache License](https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/LICENSE)

@@ -9,6 +9,7 @@ export interface WorkspacePatch {
   model?: ModelSelection
   servers: ProjectServer[]
   issues?: string[]
+  unsupported?: string[]
 }
 
 // Report only validated server names, field positions and fixed diagnostics.
@@ -116,6 +117,8 @@ export function parseWorkspaceDocument(source: string) {
     try {
       const options = mapping(input, 'the server or false to disable it')
       if ('url' in options && !('command' in options)) {
+        patch.unsupported ??= []
+        patch.unsupported.push(name)
         patch.issues ??= []
         patch.issues.push('mcp.' + name + ': HTTP is unsupported. Use a stdio command')
         continue

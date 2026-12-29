@@ -1,10 +1,10 @@
 import { constants, lstatSync, realpathSync, type Stats } from 'node:fs'
 import { access, lstat, realpath } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ProjectServer } from './config.js'
 import type { ApprovedLaunch } from './scoped-client.js'
 
-// Declared only by the Web Host. Rules authorize an exact argument vector, never a prefix.
+// Declared only by the Host. Rules authorize an exact argument vector, never a prefix.
 export interface ProgramRule {
   root: string
   server: string
@@ -18,12 +18,13 @@ export interface ProgramRule {
 export interface LaunchPlan extends ApprovedLaunch {
   identity: string
   npx?: { path: string, identity: string }
+  script?: { path: string, identity: string }
 }
 
 export class PolicyError extends Error {}
 
-const unsafeCommand = /^(?:sh|zsh|bash|dash|fish|env|cmd|powershell|pwsh|node|deno|bun|ruby|perl|python[\d.]*|npm|npx|pnpm|yarn|uvx?|pip[\d.]*|curl|wget|sudo)$/i
-const reservedEnv = /^(?:(?:PATH|HOME|SHELL|ENV|BASH_ENV|IFS|CDPATH|PWD|TMPDIR|COMSPEC|PATHEXT|ZDOTDIR|SSH_AUTH_SOCK)$|DSH_|NODE_|NPM_|NPX_|LD_|DYLD_|PYTHON|RUBY|PERL|GIT_|SSH_|BASH_FUNC_)/i
+const restrictedLauncher = /^(?:sh|zsh|bash|dash|fish|env|cmd|powershell|pwsh|node|deno|bun|ruby|perl|python[\d.]*|npm|npx|pnpm|yarn|uvx?|pip[\d.]*|curl|wget|sudo)$/i
+const reservedEnv = /^(?:(?:PATH|HOME|SHELL|ENV|BASH_ENV|IFS|CDPATH|PWD|TMPDIR|COMSPEC|PATHEXT|ZDOTDIR|SSH_AUTH_SOCK)$|DSH_|ELECTRON_|NODE_|NPM_|NPX_|LD_|DYLD_|PYTHON|RUBY|PERL|GIT_|SSH_|BASH_FUNC_)/i
 const packageSpec = /^(?:(?:@[\w.-]+\/)?\w[\w.-]*(?:@[\w.+~-]+)?|github:[\w.-]+\/[\w.-]+(?:#[\w./-]+)?)$/
 
 // Accept a package invocation, never a shell string or arbitrary npm configuration.
@@ -40,7 +41,7 @@ function validateNpx(args: string[]) {
       continue
     }
     const target = arg === '--' ? args[index++] : arg
-    if (target && (packaged ? /^[\w][\w.-]*$/.test(target) && !unsafeCommand.test(target) : packageSpec.test(target))) return
+    if (target && (packaged ? /^[\w][\w.-]*$/.test(target) && !restrictedLauncher.test(target) : packageSpec.test(target))) return
     break
   }
   throw new PolicyError('Unsupported npx package or options')
@@ -55,16 +56,16 @@ export function unchanged(launch: LaunchPlan): boolean {
   try {
     return realpathSync(launch.executable) === launch.executable &&
       identity(lstatSync(launch.executable)) === launch.identity &&
-      (!launch.npx || (realpathSync(launch.npx.path) === launch.npx.path &&
-        identity(lstatSync(launch.npx.path)) === launch.npx.identity))
+      [launch.npx, launch.script].every(file => !file || (realpathSync(file.path) === file.path &&
+        identity(lstatSync(file.path)) === file.identity))
   } catch {
     return false
   }
 }
 
-async function discover(root: string, command: string, home: string) {
+async function discover(root: string, command: string, home: string, electron: boolean) {
   // Never search a project-influenced PATH. Only npm's npx link is handled below.
-  for (const directory of [join(home, 'bin'), ...(command === 'npx' ? [dirname(process.execPath)] : []),
+  for (const directory of [join(home, 'bin'), ...(command === 'npx' && !electron ? [dirname(process.execPath)] : []),
     '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) {
     const path = join(directory, command)
     if (!relative(root, path).startsWith('..' + sep)) continue
@@ -90,25 +91,47 @@ async function checkFile(root: string, path: string) {
 }
 
 export async function resolveLaunch(root: string, server: ProjectServer, rules: readonly ProgramRule[] | undefined,
-  home?: string): Promise<LaunchPlan> {
+  profile?: { name: string, home: string }): Promise<LaunchPlan> {
   if (!server.enabled) throw new PolicyError('No trusted Host rule')
   const npx = server.command === 'npx'
-  if ((!npx && unsafeCommand.test(server.command)) ||
-      !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(server.command)) throw new PolicyError('No trusted Host rule')
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(server.command)) throw new PolicyError('No trusted Host rule')
   if (server.args.some(arg => sensitiveArgument.test(arg))) throw new PolicyError('Sensitive argument rejected')
   if (Object.keys(server.env ?? {}).some(key => reservedEnv.test(key))) throw new PolicyError('Reserved env name')
+  const first = server.args[0] ?? ''
+  let script: LaunchPlan['script']
   if (npx) validateNpx(server.args)
+  else if (server.command === 'uvx') {
+    if (!/^[A-Za-z0-9_][\w.-]*(?:@[\w.+-]+)?$/.test(first)) throw new PolicyError('Expected a uvx package')
+  } else if (server.command === 'node' || /^python(?:3(?:\.\d+)?)?$/.test(server.command)) {
+    // A local entry file is reviewable. Never accept inline code or interpreter switches.
+    const extension = server.command === 'node' ? /\.[cm]?js$/ : /\.py$/
+    if (first.startsWith('-') || !extension.test(first)) throw new PolicyError('No trusted Host rule')
+    const path = resolve(root, first)
+    if (!path.startsWith(root + sep) || await realpath(path) !== path) throw new PolicyError('Unsafe script path')
+    const stat = await lstat(path)
+    if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o022) ||
+        (stat.uid !== 0 && stat.uid !== process.getuid?.())) throw new PolicyError('Unsafe entry script')
+    script = { path, identity: identity(stat) }
+  } else if (restrictedLauncher.test(server.command)) throw new PolicyError('No trusted Host rule')
   // An explicit allowlist, even an empty one, always disables automatic discovery.
-  const requested = rules === undefined && home ? await discover(root, server.command, home)
+  const electron = profile?.name === 'desktop' || !!process.versions.electron
+  const requested = rules === undefined && profile ? await discover(root, server.command, profile.home, electron)
     : matchRule(root, server, rules ?? [])
   const target = await realpath(requested)
   const targetId = await checkFile(root, target)
-  // npm normally installs npx as a symlink. Pin its CLI and run it with the Host's own Node.
+  // Electron's executable can open a GUI. Pin npm's CLI and the Node installed beside npx instead.
   const cli = npx && target.endsWith('/node_modules/npm/bin/npx-cli.js')
   if (target !== requested && !cli) throw new PolicyError('Unsafe executable path')
-  const executable = cli ? process.execPath : target
+  let executable = cli ? process.execPath : target
+  if (cli && electron) {
+    executable = await realpath(join(dirname(requested), 'node')).catch(() => {
+      throw new PolicyError('Node unavailable beside npx')
+    })
+    if (basename(executable) !== 'node' || executable === process.execPath) throw new PolicyError('Unsafe Node path')
+  }
   return {
-    name: server.name, executable, root, args: cli ? [target, ...server.args] : [...server.args],
+    name: server.name, executable, root, script,
+    args: cli ? [target, ...server.args] : script ? [script.path, ...server.args.slice(1)] : [...server.args],
     env: server.env, timeouts: server.timeouts, identity: cli ? await checkFile(root, executable) : targetId,
     npx: npx ? { path: target, identity: targetId } : undefined,
   }

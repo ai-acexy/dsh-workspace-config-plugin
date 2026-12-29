@@ -1,0 +1,80 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-client-connection'
+import type { WorkspaceView } from './activation.js'
+
+export type Decision = 'once' | 'always' | 'later'
+export type Operation = 'retry' | 'enable' | 'disable' | Decision
+export interface WorkspaceReview {
+  id: string
+  deferred: boolean
+  root: string
+  items: Array<{
+    name: string
+    action: 'add' | 'replace'
+    command: string
+    executable: string
+    args: string[]
+    envNames: string[]
+  }>
+}
+
+export interface WorkspacePreview extends WorkspaceView {
+  workspaceId?: string
+  paused: boolean
+  starting: boolean
+  inspectionFailed: boolean
+  saveFailed: boolean
+  review?: WorkspaceReview
+}
+
+interface WorkspaceControls {
+  preview(agent: Agent): WorkspacePreview | undefined
+  operate(agent: Agent, workspaceId: string, action: Operation,
+    signal: AbortSignal, target?: string, reviewId?: string): Promise<string>
+}
+
+export function registerWorkspaceRpc(ctx: Context, workspaceConfig: WorkspaceControls) {
+  ctx.provide('workspaceConfig', workspaceConfig)
+  ctx.inject(['connection', 'webServer'], scope => {
+    scope.connection.rpc.handle('/workspace-config', async (method, payload, signal, peer) => {
+      const denied = { ok: false as const, error: {
+        code: 'workspace/forbidden', message: 'Workspace unavailable.', details: {},
+      } }
+      if (peer.principal.kind !== 'owner' || signal.aborted) return denied
+      if ((method === 'list' || method === 'panel') && typeof payload === 'string') {
+        const agent = ctx.agents.get(payload as Agent['session']['id'])
+        const view = agent && workspaceConfig.preview(agent)
+        return { ok: true, value: view ? {
+          workspaceId: view.workspaceId, paused: view.paused,
+          phase: view.phase, starting: view.starting, services: view.services,
+          inspectionFailed: view.inspectionFailed, saveFailed: view.saveFailed,
+          // The mention menu only needs the catalog. Never send environment values or trust digests.
+          review: method === 'panel' ? view.review : undefined,
+        } : null }
+      }
+      const decision = method === 'once' || method === 'always' || method === 'later'
+      if (!decision && method !== 'retry' && method !== 'enable' && method !== 'disable') return denied
+      if (!payload || typeof payload !== 'object' || !('sessionId' in payload) ||
+          typeof payload.sessionId !== 'string' || !('workspaceId' in payload) ||
+          typeof payload.workspaceId !== 'string') return denied
+      const target = 'target' in payload ? payload.target : undefined
+      const reviewId = 'reviewId' in payload ? payload.reviewId : undefined
+      if (reviewId !== undefined && (typeof reviewId !== 'string' || !/^[\da-f-]{36}$/.test(reviewId))) return denied
+      if (decision !== (reviewId !== undefined)) return denied
+      if (target !== undefined && (method !== 'retry' || typeof target !== 'string' ||
+          !/^[\w-]{1,32}$/.test(target))) return denied
+      const agent = ctx.agents.get(payload.sessionId as Agent['session']['id'])
+      if (!agent) return denied
+      try {
+        const result = await workspaceConfig.operate(agent, payload.workspaceId, method, signal, target, reviewId)
+        // Return only the outcome. The panel reads the updated catalog separately.
+        const success = method === 'disable' ? result === 'revoked' : method === 'later' ? result === 'deferred' :
+          method === 'enable' && result.startsWith('pending') || /^(ready|degraded|defaults|blocked)\b/.test(result)
+        return { ok: true, value: success }
+      } catch {
+        return denied
+      }
+    })
+  })
+}

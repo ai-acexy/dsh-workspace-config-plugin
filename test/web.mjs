@@ -1,18 +1,25 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { mkdir, mkdtemp, readFile, realpath, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const project = fileURLToPath(new URL('..', import.meta.url))
+const check = process.argv.includes('--check')
+const desktop = process.argv.includes('--desktop')
+if (desktop && process.argv.includes('--package')) {
+  throw new Error('The npm CLI package check only manages the isolated Web profile')
+}
+const profileName = desktop ? 'desktop' : 'web'
 const cache = join(project, '.cache')
 await mkdir(cache, { recursive: true })
 if (await realpath(cache) !== cache) throw new Error('Expected a local test directory')
 const root = await mkdtemp(join(cache, 'workspace-proof-'))
 const home = join(root, 'home')
 const dshHome = join(home, '.dsh')
-const profile = join(dshHome, 'profiles/web')
+const profile = join(dshHome, 'profiles', profileName)
 const cli = join(project, 'node_modules/@deepseek-ai/dsh/lib/bin.js')
+const desktopHost = join(project, 'test/fixtures/desktop.mjs')
 
 // Give the test Host its own home and working tree. Never forward developer credentials.
 const options = {
@@ -27,10 +34,11 @@ const options = {
 }
 
 await mkdir(home)
-const setup = spawnSync(process.execPath, [cli, '--profile', 'web', '--dump-default-config'], {
+const init = desktop ? [desktopHost, '--init'] : [cli, '--profile', 'web', '--dump-default-config']
+const setup = spawnSync(process.execPath, init, {
   ...options, stdio: ['ignore', 'ignore', 'inherit'],
 })
-if (setup.status !== 0) throw new Error('Could not initialize the disposable Web profile')
+if (setup.status !== 0) throw new Error('Could not initialize the disposable ' + profileName + ' profile')
 const manifestPath = join(profile, 'package.json')
 const plugin = '@acexy/dsh-workspace-config-plugin'
 if (process.argv.includes('--package')) {
@@ -39,24 +47,47 @@ if (process.argv.includes('--package')) {
 } else {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   manifest.dsh.profile.bundles.push(plugin)
-  manifest.dependencies[plugin] = 'file:' + project
   const local = join(profile, 'node_modules', plugin)
   await mkdir(local, { recursive: true })
-  for (const name of ['dist', 'client.js', 'package.json', 'cordis.patch.yml']) {
-    await symlink(join(project, name), join(local, name))
+  if (desktop) {
+    // Stage the actual archive without installing packages or invoking Desktop's private CLI.
+    const npmCache = execFileSync('npm', ['config', 'get', 'cache'], { encoding: 'utf8' }).trim()
+    const filename = execFileSync('npm', [
+      'pack', '--offline', '--ignore-scripts', '--silent', '--cache', npmCache, '--pack-destination', root,
+    ], { ...options, cwd: project, encoding: 'utf8' }).trim()
+    if (!/^[\w.-]+\.tgz$/.test(filename)) throw new Error('Expected a local plugin archive')
+    const archive = join(root, filename)
+    execFileSync('tar', ['-xzf', archive, '--strip-components=1', '-C', local], options)
+    manifest.dependencies[plugin] = 'file:' + archive
+    console.info('CHECK desktop-archive')
+  } else {
+    manifest.dependencies[plugin] = 'file:' + project
+    for (const name of ['dist', 'client.js', 'package.json', 'cordis.patch.yml']) {
+      await symlink(join(project, name), join(local, name))
+    }
   }
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2))
 }
 
-const check = process.argv.includes('--check')
 const config = { debug: true }
 await mkdir(join(dshHome, 'bin'), { recursive: true })
 const executable = join(dshHome, 'bin', 'proof-mcp')
 const fixture = pathToFileURL(join(project, 'test/fixtures/server.mjs')).href
-await writeFile(executable, '#!/usr/bin/env node\nimport(' + JSON.stringify(fixture) + ')\n', { mode: 0o700 })
+await writeFile(executable, '#!/usr/bin/env node\n' +
+  'process.getBuiltinModule("node:fs").appendFileSync(".proof-started", "1")\n' +
+  'import(' + JSON.stringify(fixture) + ')\n', { mode: 0o700 })
 {
   // Never run npm or fetch packages during the npx integration check.
-  await writeFile(join(dshHome, 'bin/npx'), `#!/usr/bin/env node
+  let npx = join(dshHome, 'bin/npx')
+  if (desktop) {
+    // Reproduce the npm link layout with a local launcher and the isolated runner's Node.
+    const cli = join(dshHome, 'fixture/node_modules/npm/bin/npx-cli.js')
+    await mkdir(dirname(cli), { recursive: true })
+    await symlink(cli, npx)
+    await writeFile(join(dshHome, 'bin/node'), '#!/bin/sh\nexec node "$@"\n', { mode: 0o700 })
+    npx = cli
+  }
+  await writeFile(npx, `#!/usr/bin/env node
 if (process.argv.slice(2).join(' ') !== '-y --allow-git=all --allow-scripts=fixture github:example/fixture' ||
     process.env.EXAMPLE_MODE !== 'synthetic-private-value') process.exit(1)
 process.argv[2] = 'A'
@@ -95,6 +126,7 @@ await writeFile(join(root, 'F/.dsh/cordis.patch.yml'), JSON.stringify({
 const fixtures = (check ? ['web', 'live', 'check'] : ['web', 'live']).map(name => ({
   id: 'proof-' + name,
   name: join(project, 'test/fixtures', name + '.mjs'),
+  config: name === 'check' ? { profileName } : undefined,
 }))
 await writeFile(join(profile, 'cordis.patch.yml'), JSON.stringify([
   { id: 'workspace-config', config },
@@ -112,11 +144,12 @@ for (const id of ['A', 'B', 'C', 'D']) {
     model: id === 'B' ? undefined : { provider: 'project-proof', id: 'model-' + id, reasoningEffort: 'high' },
   }))
 }
-const args = [cli, 'web', '--no-open', '--host', '127.0.0.1', '--port', '34781']
+const args = desktop ? [desktopHost] : [cli, 'web', '--no-open', '--host', '127.0.0.1', '--port', '34781']
 if (!check) {
-  console.info('Open Proof A–F. Run /workspace-config and /proof-mcp to inspect.')
-  const web = spawnSync(process.execPath, args, { ...options, stdio: 'inherit' })
-  process.exitCode = web.status ?? 1
+  console.info('Isolated ' + profileName + ' profile using the Web interface.')
+  console.info('Open Proof A–F. Run /workspace and /proof-mcp to inspect.')
+  const host = spawnSync(process.execPath, args, { ...options, stdio: 'inherit' })
+  process.exitCode = host.status ?? 1
 } else {
   async function runHost() {
     const web = spawn(process.execPath, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -140,7 +173,7 @@ if (!check) {
     process.exitCode = 1
   } else {
     await mkdir(join(root, 'restart'))
-    console.info('CHECK restarting-web')
+    console.info('CHECK restarting-' + profileName)
     if (!await runHost()) process.exitCode = 1
   }
 }

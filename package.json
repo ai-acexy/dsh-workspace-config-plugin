@@ -1,11 +1,11 @@
 {
   "name": "@acexy/dsh-workspace-config-plugin",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
-  "description": "Automatically save model choices and apply isolated workspace MCP settings in DSH Web.",
+  "description": "Automatically save model choices and apply isolated workspace MCP settings in DSH Web and Desktop.",
   "author": "Acexy",
   "license": "Apache-2.0",
   "repository": {
@@ -54,6 +54,7 @@
     "@deepseek-ai/cordis": "~4.3.0",
     "@deepseek-ai/dsh-agent": "0.4.0-rc.1",
     "@deepseek-ai/dsh-agent-preset-registry": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-connection": "0.4.0-rc.1",
     "@deepseek-ai/dsh-commands": "0.4.0-rc.1",
     "@deepseek-ai/dsh-exec-host-policy": "0.4.0-rc.1",
     "@deepseek-ai/dsh-mcp-client": "0.4.0-rc.1",

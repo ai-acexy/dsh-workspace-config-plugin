@@ -21,23 +21,38 @@ function isTimeout(error: unknown) {
   return false
 }
 
-// The caller supplies a trusted launch plan and owns the returned fiber.
-// Raw workspace configuration must never reach this API.
-export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal: AbortSignal,
-  ready: (status: McpConnectionStatusHandle) => void, failed: (reason: 'timeout' | 'failed') => void) {
-  let instance: McpServerInstance | undefined
+// Cordis logs effect failures and can still resolve fiber.dispose(). Keep the
+// instance result independently so every owner sees the same cleanup failure.
+export function clientCleanup(current: () => McpServerInstance | undefined) {
   let closing: Promise<void> | undefined
-
   function close() {
     return closing ??= (async () => {
+      const instance = current()
       const result = await instance?.dispose()
       if (instance && (!result?.closeConfirmed || result.cleanupError !== undefined)) {
         throw new Error('MCP cleanup unconfirmed')
       }
     })()
   }
+  return {
+    close,
+    async dispose(fiber: { dispose(): Promise<void> | void }) {
+      try {
+        await fiber.dispose()
+      } finally {
+        await close()
+      }
+    },
+  }
+}
 
-  return agent.ctx.isolate('mcpClientHost').plugin({
+// Raw workspace configuration must never reach this API.
+export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal: AbortSignal,
+  ready: (status: McpConnectionStatusHandle) => void, failed: (reason: 'timeout' | 'failed') => void) {
+  let instance: McpServerInstance | undefined
+  const cleanup = clientCleanup(() => instance)
+  const { close } = cleanup
+  const fiber = agent.ctx.isolate('mcpClientHost').plugin({
     name: 'workspace-mcp-client',
     inject: ['tools'],
     async apply(ctx: Context) {
@@ -75,4 +90,5 @@ export function createScopedClient(agent: Agent, launch: ApprovedLaunch, signal:
       }
     },
   })
+  return { await: () => fiber.await(), dispose: () => cleanup.dispose(fiber) }
 }
