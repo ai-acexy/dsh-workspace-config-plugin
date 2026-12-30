@@ -505,7 +505,10 @@ export async function apply(ctx, { profileName }) {
     step('changed-patch')
     const patch = join(root, 'B/.dsh/cordis.patch.yml')
     const original = await readFile(patch)
-    await writeFile(patch, '- id: mcp-manager\n  config: {}')
+    // Truncating the live file can briefly restore defaults before the malformed patch is visible.
+    const invalidPatch = patch + '.next'
+    await writeFile(invalidPatch, '- id: mcp-manager\n  config: {}')
+    await rename(invalidPatch, patch)
     assert.match(await command(b, 'workspace'), /suspended.*inspection-failed: .*Cordis patch lists are unsupported/)
     assert.ok(!(await request(b)).includes('mcp__shared__ping'))
     await writeFile(patch, '{}')
