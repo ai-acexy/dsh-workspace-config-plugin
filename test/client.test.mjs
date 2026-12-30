@@ -84,6 +84,24 @@ test('the review lists exact arguments, shows all three choices and collapses af
   }
 })
 
+test('the summary tooltip matches disabled-only MCP in every language without disabling workspace settings', () => {
+  const { language, messages, panel } = setup()
+  const disabled = { name: 'shared', state: 'disabled', tools: [] }
+  const connected = { name: 'extra', state: 'ready', tools: ['ping'] }
+  for (const [locale, t] of Object.entries(messages)) {
+    language(locale)
+    const off = panel('ready', [disabled])
+    assert.equal(off.label, t.disabled, locale)
+    assert.equal(off.name, t.group + ' ' + t.disabled, locale)
+    assert.equal(off.toggle.children[0], t.disable, locale)
+    assert.equal(panel('ready').label, t.enabled, locale)
+    const mixed = panel('ready', [disabled, connected])
+    assert.equal(mixed.label, t.enabled, locale)
+    assert.equal(mixed.name, t.group + ' 1/1', locale)
+    assert.notEqual(off.color, mixed.color, locale)
+  }
+})
+
 test('the panel distinguishes blocked and suspended settings and permits a pause during startup', () => {
   const { panel } = setup()
   const ready = panel('ready')

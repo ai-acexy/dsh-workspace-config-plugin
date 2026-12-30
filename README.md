@@ -31,7 +31,7 @@ Use the `standard` preset in a local DeepSeek Harness (DSH) workspace. Install t
 
 ### Web with npx
 
-With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile.
+Use a Node.js release supported by DSH. With `npx`, you can run both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile.
 
 **Install or update the plugin**
 
@@ -57,13 +57,16 @@ Stop Web with `Ctrl+C`. Use the package name even if you installed from a local 
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
 ```
 
-**Check installation status**
+<details>
+<summary>List installed Web plugins</summary>
 
-The list should include `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal.
+The list includes `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal. To confirm the plugin loaded, [verify the installation](#verify-the-installation).
 
 ```sh
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
 ```
+
+</details>
 
 <details>
 <summary>Short commands if you already have dsh and pnpm</summary>
@@ -103,6 +106,18 @@ Quit Desktop completely. Run this in the terminal where you set `DESKTOP_DSH`, t
 
 </details>
 
+### Verify the installation
+
+Start a new chat in a local workspace in Web or Desktop and run `/workspace`. A reply starting with `Workspace settings` confirms the plugin loaded, even without a project configuration file.
+
+<details>
+<summary>Troubleshoot compatibility and update errors</summary>
+
+- DSH blocks an **incompatible plugin** from loading. Your DSH version must fall within the plugin's [`engines.dsh` range](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md). Install a compatible plugin and restart Web or Desktop. If npm has no matching release yet, build a [local package](#local-package) from compatible source.
+- A **failed update check** alone does not prevent MCP servers from starting. If the details show `spawn pnpm ENOENT`, restart Web using the launch command above with `-p pnpm` so DSH can find `pnpm`.
+
+</details>
+
 ### Local package
 
 <details>
@@ -130,9 +145,9 @@ Start a new chat in the same project to see the saved choice. Existing chats kee
 
 ### Configure project MCP servers
 
-Define each local server under `mcp.<name>` in the project's `.dsh/cordis.patch.yml`. The `command`, `args`, `env` and timeout fields follow [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md).
+The plugin reads `.dsh/cordis.patch.yml` from the project root. Define each local server under `mcp.<name>`, with `mcp` and `model` at the top level. Keep DSH's global or profile `- insert:` patch lists out of this file.
 
-Copy these fields from `config.servers.<name>` or start with an example below. `command` accepts a program name, an absolute path or a path relative to the project root. The plugin runs each server there. Omit `cwd`. `transport: stdio` is optional.
+You can copy `command`, `args`, `env` and timeout fields from `config.servers.<name>` in [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md). `command` accepts a program name, an absolute path or a path relative to the project root. The plugin runs each server there. Omit `cwd`. `transport: stdio` is optional.
 
 **Read project files with npx**
 

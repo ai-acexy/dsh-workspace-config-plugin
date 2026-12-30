@@ -422,6 +422,7 @@ window.__ModuleLoader__.load({
           }
           const count = review ? t('pending') + ' ' + review.items.length : total ? connected + '/' + total : t('disabled')
           const label = t(phase === 'ready' ? 'enabled' : phase)
+          const allDisabled = phase === 'ready' && !total
           const action = paused ? 'enable' : 'disable'
           const toggle = h('button', {
             type: 'button', className: 'action', title: t(action + 'Hint'), disabled: paused ? busy : !canPause,
@@ -431,9 +432,10 @@ window.__ModuleLoader__.load({
           return h('div', { className: 'dsh-workspace-mcp', style: dock },
             h('style', null, styles),
             h('div', { className: 'line' },
-              hasServers ? h('button', { type: 'button', className: 'summary', 'aria-expanded': expanded, title: label,
+              hasServers ? h('button', { type: 'button', className: 'summary', 'aria-expanded': expanded,
+                title: allDisabled ? count : label,
                 'aria-label': t('group') + ' ' + count, onClick: () => expand(!expanded) },
-              dot(phase === 'ready' && connected === total, !total && phase === 'ready'),
+              dot(phase === 'ready' && connected === total, allDisabled),
               h('span', { className: 'group' }, t('group')), h('span', { className: 'compact' }, 'MCP'),
               h('span', { className: 'muted' }, count), chevron(expanded))
                 : h('span', { className: 'line' }, dot(phase === 'ready', paused), t('settings'),
