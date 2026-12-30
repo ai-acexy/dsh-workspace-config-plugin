@@ -88,7 +88,8 @@ await writeFile(executable, '#!/usr/bin/env node\n' +
     npx = cli
   }
   await writeFile(npx, `#!/usr/bin/env node
-if (process.argv.slice(2).join(' ') !== '-y --allow-git=all --allow-scripts=fixture github:example/fixture' ||
+if (process.argv.slice(2).join(' ') !== '-y --fetch-retries=0 --allow-git=all --allow-scripts=fixture github:example/fixture' ||
+    process.env.NPM_CONFIG_CACHE !== '/fixture/cache/npm' ||
     process.env.EXAMPLE_MODE !== 'synthetic-private-value') process.exit(1)
 process.argv[2] = 'A'
 async function start() {
@@ -105,12 +106,13 @@ async function start() {
 start()
 `, { mode: 0o700 })
   await mkdir(join(root, 'E/.dsh'), { recursive: true })
+  await symlink(join(root, 'E'), join(root, 'E-alias'))
   await writeFile(join(root, 'E/.dsh/cordis.patch.yml'), JSON.stringify({
     model: { provider: 'project-proof', id: 'model-A', reasoningEffort: 'high' },
     mcp: {
       shared: {
-        command: 'npx', args: ['-y', '--allow-git=all', '--allow-scripts=fixture', 'github:example/fixture'],
-        env: { EXAMPLE_MODE: 'synthetic-private-value' },
+        command: 'npx', args: ['-y', '--fetch-retries=0', '--allow-git=all', '--allow-scripts=fixture', 'github:example/fixture'],
+        env: { EXAMPLE_MODE: 'synthetic-private-value', NPM_CONFIG_CACHE: '/fixture/cache/npm' },
       },
     },
   }))

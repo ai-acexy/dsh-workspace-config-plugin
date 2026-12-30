@@ -60,7 +60,8 @@ function mapping(value: unknown, section: string, fields?: string[]): Record<str
   return value as Record<string, unknown>
 }
 
-function timeout(value: unknown, limit: number, field: string): number {
+function timeout(value: unknown, field: string): number {
+  const limit = 2_147_483_647 // Maximum delay supported by Node timers and DSH.
   requireValid(typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= limit,
     'Expected ' + field + ' to be an integer from 1 to ' + limit)
   return value
@@ -135,21 +136,22 @@ export function parseWorkspaceDocument(source: string) {
 
 function parseServer(name: string, input: unknown): ProjectServer {
   const {
-    command, args = [], env = {}, startupTimeoutMs = 60000, toolCallTimeoutMs = 60000, closeTimeoutMs = 5000,
-  } = mapping(input, 'stdio', ['command', 'args', 'env', 'startupTimeoutMs', 'toolCallTimeoutMs', 'closeTimeoutMs'])
+    transport = 'stdio', command, args = [], env = {}, startupTimeoutMs = 60000, toolCallTimeoutMs = 60000, closeTimeoutMs = 5000,
+  } = mapping(input, 'stdio', ['transport', 'command', 'args', 'env', 'startupTimeoutMs', 'toolCallTimeoutMs', 'closeTimeoutMs'])
+  requireValid(transport === 'stdio', 'Expected stdio transport')
   const variables: Record<string, string> = {}
   for (const [key, value] of Object.entries(mapping(env, 'env'))) {
-    requireValid(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) &&
-      typeof value === 'string' && !/[\0\r\n]|\$\{|\{\{/.test(value), 'Invalid env name, value or template')
+    requireValid(key.length > 0 && !/[\0=]/.test(key) && typeof value === 'string' && !value.includes('\0'),
+      'Expected env names without "=" and string values without NUL')
     variables[key] = value
   }
-  requireValid(typeof command === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(command), 'Expected a program name')
-  requireValid(Array.isArray(args) && args.every(arg => typeof arg === 'string' && !/[\0\r\n]|\$\{|\{\{/.test(arg)),
-    'Invalid args or unsupported template')
+  requireValid(typeof command === 'string' && command.trim() && !command.includes('\0'), 'Expected a program name or path')
+  requireValid(Array.isArray(args) && args.every(arg => typeof arg === 'string' && !arg.includes('\0')),
+    'Expected args to be an array of strings without NUL')
   const timeouts = {
-    startupTimeoutMs: timeout(startupTimeoutMs, 300000, 'startupTimeoutMs'),
-    toolCallTimeoutMs: timeout(toolCallTimeoutMs, 60000, 'toolCallTimeoutMs'),
-    closeTimeoutMs: timeout(closeTimeoutMs, 5000, 'closeTimeoutMs'),
+    startupTimeoutMs: timeout(startupTimeoutMs, 'startupTimeoutMs'),
+    toolCallTimeoutMs: timeout(toolCallTimeoutMs, 'toolCallTimeoutMs'),
+    closeTimeoutMs: timeout(closeTimeoutMs, 'closeTimeoutMs'),
   }
   const server: ProjectServer = { name, enabled: true, command, args, timeouts }
   if (Object.keys(variables).length) server.env = variables

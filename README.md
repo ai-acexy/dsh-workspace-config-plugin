@@ -31,7 +31,7 @@ Use the `standard` preset in a local DeepSeek Harness (DSH) workspace. Install t
 
 ### Web with npx
 
-With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile, so you can start Web directly after installation.
+Use a Node.js release supported by DSH. With `npx`, you can run both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile.
 
 **Install or update the plugin**
 
@@ -39,10 +39,14 @@ With Node.js installed, `npx` supplies both `dsh` and `pnpm` without a global in
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 ```
 
+If `@latest` picks an older build, retry after pnpm’s default 24-hour waiting period. Pinning a new build can add a `minimumReleaseAgeExclude` exception.
+
 **Start Web**
 
+Stop any running Web session with `Ctrl+C` first. Keep `pnpm` in the launch command so DSH can check for plugin updates.
+
 ```sh
-npx -y @deepseek-ai/dsh@latest web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
 ```
 
 **Uninstall the plugin**
@@ -53,13 +57,16 @@ Stop Web with `Ctrl+C`. Use the package name even if you installed from a local 
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
 ```
 
-**Check installation status**
+<details>
+<summary>List installed Web plugins</summary>
 
-The list should include `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal.
+The list includes `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal. To confirm the plugin loaded, [verify the installation](#verify-the-installation).
 
 ```sh
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
 ```
+
+</details>
 
 <details>
 <summary>Short commands if you already have dsh and pnpm</summary>
@@ -99,6 +106,18 @@ Quit Desktop completely. Run this in the terminal where you set `DESKTOP_DSH`, t
 
 </details>
 
+### Verify the installation
+
+Start a new chat in a local workspace in Web or Desktop and run `/workspace`. A reply starting with `Workspace settings` confirms the plugin loaded, even without a project configuration file.
+
+<details>
+<summary>Troubleshoot compatibility and update errors</summary>
+
+- DSH blocks an **incompatible plugin** from loading. Your DSH version must fall within the plugin's [`engines.dsh` range](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md). Install a compatible plugin and restart Web or Desktop. If npm has no matching release yet, build a [local package](#local-package) from compatible source.
+- A **failed update check** alone does not prevent MCP servers from starting. If the details show `spawn pnpm ENOENT`, restart Web using the launch command above with `-p pnpm` so DSH can find `pnpm`.
+
+</details>
+
 ### Local package
 
 <details>
@@ -126,9 +145,9 @@ Start a new chat in the same project to see the saved choice. Existing chats kee
 
 ### Configure project MCP servers
 
-Define each local server under `mcp.<name>` in the project's `.dsh/cordis.patch.yml`. The `command`, `args`, `env` and timeout fields follow [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md).
+The plugin reads `.dsh/cordis.patch.yml` from the project root. Define each local server under `mcp.<name>`, with `mcp` and `model` at the top level. Keep DSH's global or profile `- insert:` patch lists out of this file.
 
-You can copy those fields from a global entry under `config.servers.<name>`. Use a program name for `command` and plain strings for `env`. Credential templates are unsupported. The plugin runs stdio servers in the project root, so omit `transport` and `cwd`.
+You can copy `command`, `args`, `env` and timeout fields from `config.servers.<name>` in [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md). `command` accepts a program name, an absolute path or a path relative to the project root. The plugin runs each server there. Omit `cwd`. `transport: stdio` is optional.
 
 **Read project files with npx**
 
@@ -141,6 +160,8 @@ mcp:
     args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
     startupTimeoutMs: 120000
 ```
+
+To use an existing npm cache, add `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }` under `files`. Use the path from `npm config get cache`.
 
 **Convert time zones with uvx**
 
@@ -222,17 +243,11 @@ To keep project settings read-only, add the following to your **DSH profile patc
 <details>
 <summary>MCP programs, environment variables and timeouts</summary>
 
-The plugin runs local stdio servers in the project root. Set `command` to a program name and `args` to an array of strings. Use string pairs for `env`. The panel shows arguments and environment variable names. It hides variable values. Keep secrets out of arguments and configuration. Omit reserved variables such as `PATH` and `NODE_OPTIONS`.
+Pass each argument as a separate string in `args`. Set `env` to a map of strings. The plugin passes these values to the process without expanding templates. The panel shows arguments and variable names. Check the values in the project file before approving. Keep secrets out of the file.
 
-For `node` or `python3`, pass an entry file inside the project as the first argument. Inline scripts are unsupported. Both `npx` and `uvx` can download and run packages. Dependencies can change even when the command stays the same. Choose **Not now** if you are unsure of the source.
+For program names, the plugin checks `$DSH_HOME/bin`, the DSH process's `PATH`, then common system directories. Setting `env.PATH` replaces this search. Launchers such as `npx` and `uvx` can download and run packages whose contents may change.
 
-The default program search order is `$DSH_HOME/bin`, `/opt/homebrew/bin`, `/usr/local/bin` and `/usr/bin`. For `npx`, Web also checks the Node directory after the first entry. Desktop requires a standalone `node` beside npm's `npx` symlink.
-
-| Server field | Default (ms) | Maximum (ms) |
-| --- | ---: | ---: |
-| `startupTimeoutMs` | 60000 | 300000 |
-| `toolCallTimeoutMs` | 60000 | 60000 |
-| `closeTimeoutMs` | 5000 | 5000 |
+Timeouts use positive whole milliseconds. The defaults are 60000 for startup (`startupTimeoutMs`), 60000 for each tool call (`toolCallTimeoutMs`) and 5000 for shutdown (`closeTimeoutMs`).
 
 </details>
 

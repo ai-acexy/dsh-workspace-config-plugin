@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
+import { INSTALL_ANCHOR } from '@deepseek-ai/dsh/profile-boot'
+import { createRuntimeResolution, loadProfileDirectory } from '@deepseek-ai/dsh-app-boot'
 
 // Only the disposable profile gets pnpm dependencies. Keep the runtime environment unchanged.
 export async function installPackage({ project, cli, profile, plugin, options }) {
@@ -23,7 +25,7 @@ export async function installPackage({ project, cli, profile, plugin, options })
     const result = spawnSync(exe, args, { cwd, env, encoding: 'utf8', timeout: 180000 })
     if (result.status !== 0) {
       const message = (result.stdout + '\n' + result.stderr).split('\n')
-        .filter(line => /ERR_|Error|not found|incompatible|failed|denied/i.test(line))
+        .filter(line => /ERR_|Error|not found|incompatible|failed|denied|missing peer|unmet peer/i.test(line))
         .filter(line => !/token|login|auth|password/i.test(line)).slice(-4).join('\n')
       throw new Error(message || result.error?.code || 'Package command failed')
     }
@@ -58,4 +60,18 @@ export async function installPackage({ project, cli, profile, plugin, options })
   await change('upgrade', current, manifest.version)
   await change('remove')
   await change('reinstall', current, manifest.version)
+
+  // Peers may be absent from pnpm's profile, but DSH must supply each one at runtime.
+  console.info('CHECK package-peers')
+  run(profile, pnpm, ['peers', 'check'])
+  const runtime = await createRuntimeResolution({
+    installAnchor: INSTALL_ANCHOR,
+    home: env.DSH_HOME,
+    profile: loadProfileDirectory('dsh', profile, INSTALL_ANCHOR),
+  })
+  for (const name of Object.keys(manifest.peerDependencies)) {
+    assert.equal(manifest.peerDependenciesMeta?.[name]?.optional, true, name)
+    assert.ok(!runtime.localPackageNames.includes(name), name)
+    assert.deepEqual(runtime.entries.filter(entry => entry.name === name).map(entry => entry.scope), ['installation'], name)
+  }
 }

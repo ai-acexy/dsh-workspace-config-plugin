@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
 import { checkFiles, checkVersion, registryState } from '../.github/scripts/release.mjs'
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
@@ -24,6 +25,35 @@ test('require stable matching tags, public access and the supported DSH series',
   assert.throws(() => checkVersion({ ...manifest, exports: {} }, tag))
   assert.throws(() => checkVersion({ ...manifest, repository: { url: 'other' } }, tag))
   assert.throws(() => checkVersion({ ...manifest, dsh: { ...manifest.dsh, client: {} } }, tag))
+})
+
+test('DSH accepts the supported RC and patch versions but rejects other series and earlier previews', () => {
+  assert.equal(manifest.engines.dsh, '^0.4.0-rc.1')
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0-rc.3', '0.4.0', '0.4.1-rc.1', '0.4.1', '0.4.99']) {
+    assert.equal(evaluatePluginCompatibility(manifest, {}, version), undefined, version)
+  }
+  for (const version of ['0.3.99', '0.4.0-beta.1', '0.4.0-rc.0', '0.5.0-rc.1', '0.5.0', '1.0.0']) {
+    const issue = evaluatePluginCompatibility(manifest, {}, version)
+    assert.deepEqual(issue?.requirements, { 'engines.dsh': manifest.engines.dsh }, version)
+  }
+})
+
+test('release checks keep the exact development pin inside the advertised DSH range', () => {
+  const tag = 'v' + manifest.version
+  const pinned = (version, llm = version) => ({
+    ...manifest,
+    devDependencies: { ...manifest.devDependencies, '@deepseek-ai/dsh': version, '@deepseek-ai/dsh-llm': llm },
+  })
+  for (const version of ['0.4.0-rc.1', '0.4.0-rc.10', '0.4.1']) checkVersion(pinned(version), tag)
+  for (const version of ['0.4.0-beta.1', '0.4.0-rc.0', '^0.4.0-rc.2', '0.5.0']) {
+    assert.throws(() => checkVersion(pinned(version), tag))
+  }
+  assert.throws(() => checkVersion(pinned('0.4.0-rc.2', '0.4.0-rc.1'), tag))
+  const peerDependencies = { ...manifest.peerDependencies, '@deepseek-ai/dsh-agent': '0.4.0-rc.2' }
+  assert.throws(() => checkVersion({ ...manifest, peerDependencies }, tag))
+  for (const dsh of ['0.4.0-rc.2', '^0.4.0-rc.1 || ^0.5.0']) {
+    assert.throws(() => checkVersion({ ...manifest, engines: { ...manifest.engines, dsh } }, tag))
+  }
 })
 
 test('require the Web entry and model sync module and reject unintended archive files', () => {

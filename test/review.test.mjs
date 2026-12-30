@@ -30,38 +30,61 @@ test('require one exact Host rule and explicit permission for Agent tools', asyn
   const link = join(base, 'links', server.command)
   await symlink(executable, link)
   await assert.rejects(resolve([{ ...rule, executable: link }]))
-  for (const command of ['sh', 'node', 'npm', 'python3']) {
-    await assert.rejects(resolveLaunch(root, { ...server, command }, [{ ...rule, executable: join(base, command) }]),
-      /No trusted Host rule/)
-  }
+  assert.equal((await resolveLaunch(root, { ...server, command: executable }, [rule])).executable, executable)
+  await assert.rejects(resolveLaunch(root, { ...server, command: local }, [rule]), /No trusted Host rule/)
+  await assert.rejects(resolveLaunch(root, { ...server, env: { PATH: base } }, [rule]), /No trusted Host rule/)
 })
 
-test('review file-backed runtimes and named uvx packages without executing them', async () => {
+test('pass through launcher options and track direct entry files without executing them', async () => {
   await mkdir('.cache', { recursive: true })
   const home = await mkdtemp(join(process.cwd(), '.cache', 'launch-'))
   const root = join(home, 'project')
   await mkdir(root)
   await mkdir(join(home, 'bin'))
-  for (const [command, arg] of [['node', 'main.mjs'], ['python3', 'main.py'], ['uvx', 'example-mcp']]) {
+  for (const command of ['node', 'python3', 'uvx', 'sh', 'npm', 'pnpm', 'yarn', 'bun', 'uv']) {
     await writeFile(join(home, 'bin', command), 'inert runtime', { mode: 0o700 })
     const resolve = args => resolveLaunch(root, { enabled: true, name: 'demo', command, args },
       undefined, { name: 'web', home })
-    await assert.rejects(resolve(['-c', 'demo']))
-    await assert.rejects(resolve(['../' + arg]))
-    if (command === 'uvx') {
-      assert.deepEqual((await resolve([arg])).args, [arg])
-      continue
+    for (const args of [[], ['-c', 'demo'], ['-m', 'example'], ['--from', '../package', 'demo']]) {
+      assert.deepEqual((await resolve(args)).args, args)
     }
+    if (!['node', 'python3'].includes(command)) continue
+    const arg = command + '-entry'
     await writeFile(join(root, arg), 'inert script', { mode: 0o600 })
     const plan = await resolve([arg, 'option'])
-    assert.deepEqual(plan.args, [join(root, arg), 'option'])
+    assert.deepEqual(plan.args, [arg, 'option'])
     assert.ok(unchanged(plan))
     await writeFile(join(root, arg), 'modified script')
     assert.ok(!unchanged(plan))
   }
 })
 
-test('validate npx package arguments and env names without running packages', async t => {
+test('resolve commands from explicit paths and PATH and recheck symlink targets', async () => {
+  const base = await mkdtemp(join(process.cwd(), '.cache', 'paths-'))
+  const root = join(base, 'project')
+  await mkdir(join(root, 'tools'), { recursive: true })
+  const target = join(root, 'tools', 'my launcher')
+  await writeFile(target, 'inert fixture', { mode: 0o700 })
+  const link = join(root, 'link')
+  await symlink(target, link)
+  const server = { name: 'demo', enabled: true, args: ['--api-key', 'synthetic', 'two words'] }
+  const resolve = (command, env) => resolveLaunch(root, { ...server, command, env }, undefined, { name: 'web', home: base })
+  for (const command of [target, './tools/my launcher', 'my launcher']) {
+    const plan = await resolve(command, { PATH: './missing:tools' })
+    assert.equal(plan.executable, target)
+    assert.deepEqual(plan.args, server.args)
+    assert.ok(unchanged(plan))
+  }
+  await assert.rejects(resolve('my launcher', { PATH: './missing' }))
+  await assert.rejects(resolve('tools'))
+  const plan = await resolve('./link')
+  assert.equal(plan.executable, link)
+  assert.ok(unchanged(plan))
+  await writeFile(target, 'changed fixture')
+  assert.ok(!unchanged(plan))
+})
+
+test('forward npx options and env without running packages', async t => {
   await mkdir('.cache', { recursive: true })
   const home = await mkdtemp(join(process.cwd(), '.cache', 'npx-'))
   const root = join(home, 'workspace')
@@ -86,11 +109,14 @@ test('validate npx package arguments and env names without running packages', as
     assert.deepEqual((await resolve({ args })).args, [cli, ...args])
   }
   for (const args of [['-c', 'example'], ['--package', 'demo', 'sh'], ['--registry=x', 'demo'], ['../demo'], []]) {
-    await assert.rejects(resolve({ args }), /Unsupported npx/)
+    assert.deepEqual((await resolve({ args })).args, [cli, ...args])
   }
-  for (const key of ['Path', 'NODE_OPTIONS', 'ELECTRON_RUN_AS_NODE', 'NPM_CONFIG_SCRIPT_SHELL', 'DYLD_INSERT_LIBRARIES']) {
-    await assert.rejects(resolve({ env: { [key]: 'demo' } }), /Reserved env/)
-  }
+  const env = { NPM_CONFIG_CACHE: '/example/cache', NPM_CONFIG_PREFER_OFFLINE: 'true', NODE_OPTIONS: '--no-warnings',
+    ELECTRON_RUN_AS_NODE: 'demo', NPM_CONFIG_SCRIPT_SHELL: 'demo', DYLD_INSERT_LIBRARIES: 'demo', GIT_CONFIG: 'demo' }
+  assert.deepEqual((await resolve({ env })).env, env)
+  const custom = await resolve({ env: { PATH: join(home, 'bin') } })
+  assert.equal(custom.executable, executable)
+  assert.deepEqual(custom.args, server.args)
   const rule = { root, executable, server: server.name, args: server.args, preset: 'standard', allowAgentTools: true }
   await assert.rejects(resolve({}, [rule]), /No trusted Host rule/)
   const launch = await resolve({}, [{ ...rule, envNames: ['EXAMPLE_MODE'] }])
@@ -100,7 +126,7 @@ test('validate npx package arguments and env names without running packages', as
   await writeFile(cli, 'changed inert fixture')
   assert.equal(unchanged(launch), false)
   await chmod(runtime, 0o720)
-  await assert.rejects(resolve({}), /Unsafe executable/)
+  assert.ok(unchanged(await resolve({})))
 })
 
 test('Desktop pins the Node beside npm npx without falling back to the Electron executable', async () => {
@@ -115,7 +141,9 @@ test('Desktop pins the Node beside npm npx without falling back to the Electron 
   await symlink(cli, join(home, 'bin/npx'))
   const server = { name: 'demo', enabled: true, command: 'npx', args: ['-y', 'fixture'] }
   const resolve = () => resolveLaunch(root, server, undefined, { name: 'desktop', home })
-  await assert.rejects(resolve(), /Node unavailable beside npx/)
+  const fallback = await resolve()
+  assert.equal(fallback.executable, join(home, 'bin/npx'))
+  assert.deepEqual(fallback.args, server.args)
   const node = join(home, 'node')
   await writeFile(node, 'inert runtime', { mode: 0o700 })
   await symlink(node, join(home, 'bin/node'))
@@ -125,6 +153,4 @@ test('Desktop pins the Node beside npm npx without falling back to the Electron 
   assert.equal(unchanged(launch), true)
   await writeFile(node, 'changed runtime')
   assert.equal(unchanged(launch), false)
-  await chmod(node, 0o720)
-  await assert.rejects(resolve(), /Unsafe executable/)
 })

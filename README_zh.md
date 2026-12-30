@@ -31,7 +31,7 @@
 
 ### Web（npx）
 
-安装 Node.js 后即可使用 `npx`，无需全局安装 `dsh` 或 `pnpm`。插件保存在 Web Profile 中，日常使用只需启动 Web。
+使用 DSH 支持的 Node.js 运行 `npx`，无需全局安装 `dsh` 或 `pnpm`。插件保存在 Web Profile 中。
 
 **安装或更新插件**
 
@@ -39,10 +39,14 @@
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
 ```
 
+如果 `@latest` 仍装到旧包，请等新包发布满 24 小时后重试。提前指定新包可能让 pnpm 写入 `minimumReleaseAgeExclude` 例外。
+
 **启动 Web**
 
+如果 Web 已在运行，先按 `Ctrl+C` 停止。启动时保留 `pnpm`，DSH 才能在界面中检查插件更新。
+
 ```sh
-npx -y @deepseek-ai/dsh@latest web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
 ```
 
 **卸载插件**
@@ -53,13 +57,16 @@ npx -y @deepseek-ai/dsh@latest web
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
 ```
 
-**检查安装状态**
+<details>
+<summary>查看 Web 已安装的插件</summary>
 
-运行以下命令。安装后列表中应有 `@acexy/dsh-workspace-config-plugin`，卸载后该项消失。
+安装后列表中应有 `@acexy/dsh-workspace-config-plugin`，卸载后该项消失。要确认插件已加载，请看[验证安装](#验证安装)。
 
 ```sh
 npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
 ```
+
+</details>
 
 <details>
 <summary>已安装 dsh 和 pnpm 时使用短命令</summary>
@@ -99,6 +106,18 @@ DESKTOP_DSH="/path/to/resources/runtime/cli/bin/dsh"
 
 </details>
 
+### 验证安装
+
+在 Web 或 Desktop 的本地工作区新建对话，输入 `/workspace`。看到以 `Workspace settings` 开头的回复，说明插件已加载。无需先创建项目配置文件。
+
+<details>
+<summary>提示“不兼容”或“无法检查更新”怎么办？</summary>
+
+- **与当前 DSH 版本不兼容**意味着插件未加载。DSH 版本需落在插件声明的 [`engines.dsh` 范围](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md)内。请安装兼容的插件并重启对应的应用。若 npm 暂无匹配的包，可用兼容的源码构建[本地安装包](#本地安装包)。
+- **无法检查更新**本身不会阻止 MCP 启动。若详情显示 `spawn pnpm ENOENT`，请用上面包含 `-p pnpm` 的命令重启 Web，让 DSH 能找到 `pnpm`。
+
+</details>
+
 ### 本地安装包
 
 <details>
@@ -126,9 +145,9 @@ npm pack --ignore-scripts --silent
 
 ### 配置项目 MCP
 
-在项目的 `.dsh/cordis.patch.yml` 中，用 `mcp.<服务名>` 配置本地服务。`command`、`args`、`env` 和超时字段沿用 [DSH 官方 stdio 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.zh.md)的写法。
+插件读取项目根目录的 `.dsh/cordis.patch.yml`。直接在 `mcp.<服务名>` 下配置本地服务，`model` 和 `mcp` 同级。请勿在项目文件中粘贴 DSH 全局或 Profile 补丁的 `- insert:` 列表。
 
-已有全局配置时，可从 `config.servers.<服务名>` 复制这些字段。`command` 只填程序名，`env` 只填普通字符串，不支持凭据模板。插件固定使用 stdio，在项目根目录运行，请省略 `transport` 和 `cwd`。
+可从 [DSH 官方 stdio 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.zh.md)的 `config.servers.<服务名>` 复制 `command`、`args`、`env` 和超时字段。`command` 支持程序名、绝对路径或相对项目根目录的路径。服务在项目根目录运行，省略 `cwd`，`transport: stdio` 可选。
 
 **用 npx 只读访问项目文件**
 
@@ -141,6 +160,8 @@ mcp:
     args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
     startupTimeoutMs: 120000
 ```
+
+要复用 npm 缓存，可在 `files` 下添加 `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }`，路径换成 `npm config get cache` 的输出。
 
 **用 uvx 转换时区**
 
@@ -222,17 +243,11 @@ model:
 <details>
 <summary>MCP 程序、环境变量和超时</summary>
 
-服务在项目根目录运行。`command` 填程序名，`args` 填字符串数组。仅支持本地 stdio 服务。`env` 使用字符串键值对。面板会显示参数，只显示环境变量名。请勿在参数或配置中写入密钥，也不要设置 `PATH`、`NODE_OPTIONS` 等保留变量。
+`args` 中每个参数单独写成一个字符串，`env` 使用字符串键值对。插件按原值传递，不展开模板。授权面板显示参数和环境变量名，请在项目文件中核对变量值。请勿在文件里保存密钥。
 
-使用 `node` 或 `python3` 时，第一个参数应是项目内的入口文件。不支持内联脚本。使用 `npx` 或 `uvx` 时可能下载并执行软件包。即使命令不变，依赖内容也可能变化。来源不确定时选 **暂不加载**。
+使用程序名时，插件依次查找 `$DSH_HOME/bin`、DSH 进程的 `PATH` 和常见系统目录。指定 `env.PATH` 后仅按该路径查找。`npx`、`uvx` 等启动器可能下载并执行软件包，包的内容可能变化。
 
-默认依次在 `$DSH_HOME/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 和 `/usr/bin` 查找程序。Web 查找 `npx` 时还会在第一项之后检查 Node 所在目录。Desktop 使用 npm 的 `npx` 链接时，同目录需有独立的 `node`。
-
-| 服务字段 | 默认值（毫秒） | 上限（毫秒） |
-| --- | ---: | ---: |
-| `startupTimeoutMs` | 60000 | 300000 |
-| `toolCallTimeoutMs` | 60000 | 60000 |
-| `closeTimeoutMs` | 5000 | 5000 |
+超时使用正整数，单位为毫秒。启动超时 `startupTimeoutMs` 和工具调用超时 `toolCallTimeoutMs` 默认均为 60000，关闭超时 `closeTimeoutMs` 默认为 5000。
 
 </details>
 

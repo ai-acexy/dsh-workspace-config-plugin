@@ -7,9 +7,10 @@ import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import type {} from '@deepseek-ai/dsh-workspace'
+import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { PatchError, planServers, readSnapshot, type Action, type PatchIdentity } from './config.js'
 import { applyingWorkspaceModel } from './model.js'
 import { saveWorkspaceModel } from './model-sync.js'
@@ -89,6 +90,17 @@ function inspectionError(error: unknown) {
   return inspection('inspection-failed', ': ' + (error instanceof PatchError ? error.message : 'Workspace file or state unavailable'))
 }
 
+// A session can keep the path used to open the workspace after the registry canonicalizes it.
+function matchesRoot(cwd: string | undefined, root: string) {
+  if (!cwd || !isAbsolute(cwd)) return false
+  if (cwd === root) return true
+  try {
+    return realpathSync(cwd) === root
+  } catch {
+    return false
+  }
+}
+
 export function apply(ctx: Context, config: Config = {}): void {
   // Desktop uses the same Web client and services, with its own Host profile.
   const profile = ctx.get('profileContext')
@@ -147,7 +159,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const owner = panelOwner(agent, entry)
     const { header } = agent.session
     if (signal.aborted || !current(agent, entry) || !owner || owner.id !== workspaceId ||
-        header.origin || header.delegationDepth || header.cwd !== owner.root) return 'Workspace unavailable.'
+        header.origin || header.delegationDepth || !matchesRoot(header.cwd, owner.root)) return 'Workspace unavailable.'
     if (action === 'disable') {
       await withdraw(agent)
       return 'revoked'
@@ -219,12 +231,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     const entry = live.get(agent)
     const owner = resolveOwner(agent)
     if (!entry || !owner || !supported || profile.home === join(owner.root, '.dsh') ||
-        session.header.cwd !== owner.root || session.header.origin || session.header.delegationDepth) return
+        !matchesRoot(session.header.cwd, owner.root) || session.header.origin || session.header.delegationDepth) return
     const allowed = () => {
       const latest = resolveOwner(agent)
       const policy = agent.ctx.get('execHostPolicy')
       return current(agent, entry) && latest?.id === owner.id && latest.environment === owner.environment &&
-        latest.root === owner.root && (!policy || policy.currentHost(session).kind === 'local') &&
+        latest.root === owner.root && matchesRoot(session.header.cwd, owner.root) &&
+        (!policy || policy.currentHost(session).kind === 'local') &&
         ctx.agentPresets.composedPreset(agent.ctx) === 'standard' && storeFor(owner).read() !== 'revoked'
     }
     // Serialize selections across tabs. Re-read the latest file for each edit.
@@ -269,7 +282,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     action: 'auto' | 'enable' | 'reload' | 'once' | 'always', reserved?: AbortSignal, reviewId?: string) {
     const owner = resolveOwner(agent)
     const { header } = agent.session
-    if (!owner || !supported || header.cwd !== owner.root || header.origin || header.delegationDepth ||
+    if (!owner || !supported || !matchesRoot(header.cwd, owner.root) || header.origin || header.delegationDepth ||
         profile.home === join(owner.root, '.dsh') || await realpath(owner.root) !== owner.root) {
       return 'No eligible workspace.'
     }
@@ -325,7 +338,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const latest = resolveOwner(agent)
       const execution = agent.ctx.get('execHostPolicy')
       return latest?.id === owner.id && latest.environment === owner.environment && latest.root === owner.root &&
-        (!execution || execution.currentHost(agent.session).kind === 'local') &&
+        matchesRoot(agent.session.header.cwd, owner.root) && (!execution || execution.currentHost(agent.session).kind === 'local') &&
         ctx.agentPresets.composedPreset(agent.ctx) === 'standard' && policyKey() === policy &&
         (!hostUnchanged || hostUnchanged(ctx.mcpManager.list())) && snapshot.unchanged()
     }
@@ -337,8 +350,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         if (offline.has(server.name)) throw new PolicyError('Host server unavailable')
         return await resolveLaunch(owner.root, server, config.programs, profile)
       } catch (error) {
-        const reason = error instanceof PolicyError ? error.message : 'Executable unavailable'
-        return { blocked: server.name, issue: 'MCP ' + (index + 1) + ' (' + server.name + ') blocked by Host policy: ' + reason }
+        const reason = error instanceof PolicyError ? 'blocked by Host policy: ' + error.message : 'executable unavailable'
+        return { blocked: server.name, issue: 'MCP ' + (index + 1) + ' (' + server.name + ') ' + reason }
       }
     }))
     const results = await resolve()
@@ -457,7 +470,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (header.origin === 'subagent' || header.origin === 'side' || header.delegationDepth) return inspection('ineligible')
     const owner = resolveOwner(agent)
     if (!owner) return inspection('pending-attachment')
-    if (!header.cwd || header.cwd !== owner.root) return inspection('root-mismatch')
+    if (!matchesRoot(header.cwd, owner.root)) return inspection('root-mismatch')
     if (profile?.home === join(owner.root, '.dsh')) return inspection('host-home')
     const policy = agent.ctx.get('execHostPolicy')
     if (policy && policy.currentHost(agent.session).kind !== 'local') return inspection('remote')

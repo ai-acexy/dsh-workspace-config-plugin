@@ -2,20 +2,30 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 
 const registry = 'https://registry.npmjs.org/'
 const name = '@acexy/dsh-workspace-config-plugin'
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const dshVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/
 const integrity = data => 'sha512-' + createHash('sha512').update(data).digest('base64')
 
-export function checkVersion(manifest, tag) {
+function checkMetadata(manifest, tag) {
   assert.equal(manifest.name, name)
   assert.match(manifest.version, stable)
   assert.equal(tag, 'v' + manifest.version)
-  assert.equal(manifest.engines.dsh, manifest.devDependencies['@deepseek-ai/dsh'])
-  assert.equal(manifest.version.split('.').slice(0, 2).join('.'), manifest.engines.dsh.split('.').slice(0, 2).join('.'))
+  const series = manifest.version.split('.').slice(0, 2).join('.') + '.'
+  const range = manifest.engines.dsh
+  const pin = manifest.devDependencies['@deepseek-ai/dsh']
+  assert.ok(range.startsWith('^' + series) && pin.startsWith(series), 'Expected the same DSH series')
+  assert.match(range.slice(1), dshVersion)
+  assert.match(pin, dshVersion)
+  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-llm'], pin)
+  for (const [peer, requirement] of Object.entries(manifest.peerDependencies)) {
+    if (peer.startsWith('@deepseek-ai/dsh-')) assert.equal(requirement, range, peer)
+  }
   assert.equal(manifest.publishConfig.access, 'public')
   assert.equal(manifest.publishConfig.registry, registry)
   assert.equal(manifest.repository.url, 'git+https://github.com/ai-acexy/dsh-workspace-config-plugin.git')
@@ -23,6 +33,13 @@ export function checkVersion(manifest, tag) {
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.bundle.patch, 'cordis.patch.yml')
   assert.ok(!manifest.private)
+}
+
+export function checkVersion(manifest, tag) {
+  checkMetadata(manifest, tag)
+  const { evaluatePluginCompatibility } = createRequire(import.meta.url)('@deepseek-ai/dsh-app-boot')
+  const pin = manifest.devDependencies['@deepseek-ai/dsh']
+  assert.equal(evaluatePluginCompatibility(manifest, {}, pin), undefined, 'Pinned DSH must satisfy engines.dsh')
 }
 
 export function checkFiles(list) {
@@ -35,10 +52,10 @@ export function checkFiles(list) {
   }
 }
 
-function readPackage(tag) {
+function readPackage(tag, validate) {
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
   const { version } = manifest
-  checkVersion(manifest, tag ?? 'v' + version)
+  validate(manifest, tag ?? 'v' + version)
   if (tag) assert.ok(readFileSync('.github/releases/' + tag + '.md', 'utf8').trim())
   const file = './acexy-dsh-workspace-config-plugin-' + version + '.tgz'
   const list = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n')
@@ -86,7 +103,8 @@ async function inspect(pkg) {
 async function main([mode, tag]) {
   assert.ok(['check', 'inspect', 'publish'].includes(mode))
   if (mode !== 'check') assert.ok(tag)
-  const pkg = readPackage(tag)
+  // The publish job receives the checked archive and checkout without node_modules.
+  const pkg = readPackage(tag, mode === 'publish' ? checkMetadata : checkVersion)
   if (mode === 'check') return console.log(pkg.file, pkg.integrity)
   const state = await inspect(pkg)
   if (mode === 'inspect') {

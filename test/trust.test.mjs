@@ -104,8 +104,10 @@ test('discover a fixed Host program without rules, keep explicit restrictions an
   assert.equal(launch.executable, executable)
   assert.equal(unchanged(launch), true)
   await assert.rejects(resolveLaunch(root, server, [], profile))
-  await assert.rejects(resolveLaunch(root, { ...server, command: 'node' }, undefined, profile))
-  await assert.rejects(resolveLaunch(root, { ...server, args: ['--api-key', 'synthetic'] }, undefined, profile))
+  const env = { NPM_CONFIG_CACHE: '/example/cache' }
+  const explicit = await resolveLaunch(root, { ...server, env }, undefined, profile)
+  assert.deepEqual(explicit.env, env)
+  await assert.rejects(resolveLaunch(root, { ...server, env }, [], profile))
   await writeFile(executable, 'changed fixture')
   assert.equal(unchanged(launch), false)
 })
