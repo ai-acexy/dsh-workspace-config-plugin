@@ -17,8 +17,12 @@ export async function apply(ctx, { profileName }) {
   const root = proofRoot(ctx)
   const handles = new Set()
   let stage = 'startup'
-  const step = label => { stage = label; console.info('CHECK ' + label) }
-  const signal = AbortSignal.timeout(45000)
+  let signal
+  const step = label => {
+    stage = label
+    signal = AbortSignal.timeout(45000)
+    console.info('CHECK ' + label)
+  }
   ctx.on('agent/error', ({ error }) => {
     const frames = error.stack?.split('\n').slice(1, 5).map(frame =>
       frame.match(/dsh-[\w-]+\/lib\/[\w-]+\.(?:js|mjs):\d+/)?.[0]).filter(Boolean)
@@ -109,8 +113,10 @@ export async function apply(ctx, { profileName }) {
     }
   }
 
-  async function waitFor(predicate) {
-    for (let i = 0; i < 200; i++) {
+  async function waitFor(predicate, timeout = 5000) {
+    const deadline = performance.now() + timeout
+    while (performance.now() < deadline) {
+      signal.throwIfAborted()
       if (await predicate()) return
       await delay(25)
     }
@@ -364,14 +370,22 @@ export async function apply(ctx, { profileName }) {
     assert.equal(await readFile(invalidFile, 'utf8'), '# preserve this\n- id: agent-default-model\n  config: {provider: project-proof, model: model-A}')
     step('parallel-mcp-startup')
     assert.match(await command(c, 'workspace reload'), /defaults/)
+    assert.match(await command(c, 'workspace'), /^Workspace settings: defaults\nMCP\n/)
     assert.match(await panel(b, 'retry', 'shared'), /No failed project MCP/)
     assert.equal(await call(b, ping), 'blocked')
     const f = await create('F')
     const loading = decide(f)
-    await waitFor(() => visible(f, extra) && preview(f)?.includes('starting'))
-    assert.doesNotMatch(preview(f), /timeout/)
+    // Hold one handshake until the healthy sibling is usable. The independent
+    // timeout fixture can finish on either side of that event.
+    try {
+      await waitFor(() => existsSync(join(root, 'F', '.proof-waiting')) && visible(f, extra), 15000)
+      assert.equal(snapshot(f).phase, 'starting')
+      assert.equal(snapshot(f).services.find(s => s.name === 'search')?.state, 'starting')
+    } finally {
+      await writeFile(join(root, 'F', 'allow-failure'), '')
+    }
     step('mcp-timeout')
-    await waitFor(() => preview(f)?.includes('degraded'))
+    await waitFor(() => preview(f)?.includes('degraded'), 15000)
     assert.match(await loading, /degraded/)
     assert.match(preview(f), /MCP timeout: shared \(2500 ms\)/)
     assert.doesNotMatch(preview(c), /timeout/)
@@ -691,6 +705,21 @@ export async function apply(ctx, { profileName }) {
     assert.ok(!(await request(mixed)).includes('mcp__common__ping'))
     assert.equal(await call(mixed, 'mcp__common__ping'), 'blocked')
     assert.equal(await call(mixed, ping), global)
+    step('ambiguous-name-isolated')
+    await writeFile(join(folder, 'cordis.patch.yml'), JSON.stringify({
+      model: { provider: 'project-proof', id: 'model-A', reasoningEffort: 'high' },
+      mcp: { shared: false, bad__name: shared, extra: shared },
+    }))
+    const selective = await create('C')
+    await waitFor(() => snapshot(selective)?.review)
+    assert.deepEqual(snapshot(selective).review.items.map(item => item.name), ['extra'])
+    assert.equal(snapshot(selective).services.find(s => s.name === 'bad__name')?.state, 'blocked')
+    assert.equal(selective.agent.model.current().model, 'model-A')
+    assert.equal(await call(selective, ping), 'blocked')
+    assert.match(await decide(selective), /degraded connected=1 disabled=1.*bad__name: ambiguous/)
+    assert.notEqual(await call(selective, extra), 'blocked')
+    assert.equal(await call(selective, ping), 'blocked')
+    assert.equal(await call(selective, 'mcp__bad__name__ping'), 'blocked')
     await panel(mixed, 'disable')
     assert.ok(visible(mixed, 'mcp__common__ping') && visible(c, 'mcp__common__ping'))
     step('model-with-blocked-mcp')
@@ -710,8 +739,19 @@ export async function apply(ctx, { profileName }) {
     const invalidModel = await create('D')
     assert.match(await command(invalidModel, 'workspace reload'), /degraded .*model=unavailable/)
     assert.equal(snapshot(invalidModel).phase, 'degraded')
+    assert.equal(snapshot(invalidModel).modelUnavailable, true)
     assert.deepEqual(invalidModel.agent.model.current(), choice)
     assert.deepEqual(ctx.agentDefaultModel.currentSelection(), hostDefault)
+    await writeFile(join(root, 'D/.dsh/cordis.patch.yml'), JSON.stringify({
+      model: { provider: 'project-proof', id: 'model-D', reasoningEffort: 'unsupported' },
+      mcp: { shared: missing },
+    }))
+    assert.match(await command(invalidModel, 'workspace reload'), /model=unavailable/)
+    assert.equal(snapshot(invalidModel).modelUnavailable, true)
+    assert.equal(snapshot(invalidModel).services[0].state, 'fallback')
+    invalidModel.agent.model.select(remembered)
+    await command(invalidModel, 'workspace')
+    assert.equal(snapshot(invalidModel).modelUnavailable, false)
     step('blocked-only')
     const dPatch = join(root, 'D/.dsh/cordis.patch.yml')
     await writeFile(dPatch, JSON.stringify({ mcp: {
@@ -832,8 +872,16 @@ export async function apply(ctx, { profileName }) {
     await waitFor(() => snapshot(direct)?.phase === 'ready')
     await command(fallbackSession, 'workspace reload')
     assert.equal(await panel(fallbackSession, 'disable'), 'revoked')
+    step('resume-after-malformed-config')
+    const pausedId = snapshot(fallbackSession).workspaceId
+    await replacePatch('mcp: [')
+    assert.match(await panel(fallbackSession, 'enable'), /inspection-failed/)
+    assert.equal(snapshot(fallbackSession).workspaceId, pausedId)
+    assert.equal(snapshot(fallbackSession).paused, true)
+    assert.equal(snapshot(fallbackSession).inspectionFailed, true)
     await replacePatch({})
     assert.equal(await panel(fallbackSession, 'enable'), 'defaults')
+    assert.equal(snapshot(fallbackSession).inspectionFailed, false)
     assert.equal(snapshot(fallbackSession).workspaceId, undefined)
     step('bounded-start-and-targeted-retry')
     await command(direct, 'workspace')

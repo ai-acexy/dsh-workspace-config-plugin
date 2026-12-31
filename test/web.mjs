@@ -121,7 +121,7 @@ await mkdir(join(root, 'F/.dsh'), { recursive: true })
 await writeFile(join(root, 'F/.dsh/cordis.patch.yml'), JSON.stringify({
   mcp: {
     shared: { command: 'proof-mcp', args: ['SLOW'], startupTimeoutMs: 2500 },
-    search: { command: 'proof-mcp', args: ['FLAKY'] },
+    search: { command: 'proof-mcp', args: check ? ['FLAKY', 'gate'] : ['FLAKY'] },
     extra: { command: 'proof-mcp', args: ['A'] },
   },
 }))
@@ -160,6 +160,8 @@ if (!check) {
     for (const input of [web.stdout, web.stderr]) {
       createInterface({ input }).on('line', line => {
         if (!/^(CHECK |PROOF |workspace-config seq=|dsh: startup failed)/.test(line)) return
+        // Bound a stalled stage without imposing one startup budget on the whole suite.
+        if (line.startsWith('CHECK ')) deadline.refresh()
         console.info(line)
         if (line === 'CHECK passed' || line.startsWith('CHECK failed ')) {
           passed = line === 'CHECK passed'

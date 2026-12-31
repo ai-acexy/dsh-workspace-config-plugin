@@ -7,6 +7,13 @@ import { setTimeout as delay } from 'node:timers/promises'
 const slow = process.argv[2] === 'SLOW'
 if (slow && !existsSync('recovered')) await delay(12000)
 const flaky = process.argv[2] === 'FLAKY'
+if (flaky && process.argv[3] === 'gate' && !existsSync('recovered')) {
+  appendFileSync('.proof-waiting', '1')
+  for (let i = 0; !existsSync('allow-failure'); i++) {
+    if (i === 1000) process.exit(1)
+    await delay(25)
+  }
+}
 if (flaky && !existsSync('recovered')) process.exit(1)
 const marker = slow || flaky ? 'A' : process.argv[2]
 if (!['HOST', 'A', 'B'].includes(marker)) throw new Error('Invalid test marker')

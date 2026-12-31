@@ -108,7 +108,7 @@ Quit Desktop completely. Run this in the terminal where you set `DESKTOP_DSH`, t
 
 ### Verify the installation
 
-Start a new chat in a local workspace in Web or Desktop and run `/workspace`. A reply starting with `Workspace settings` confirms the plugin loaded, even without a project configuration file.
+Open a local workspace in Web or Desktop and type `/workspace` in the message box. Look for **Workspace settings** in the command suggestions. This confirms the plugin loaded, even without a project configuration file. To see the full status report, run the command in a chat that already has messages.
 
 <details>
 <summary>Troubleshoot compatibility and update errors</summary>
@@ -142,6 +142,8 @@ In either install command, replace the package name and `@latest` after `add` wi
 Open a project and change the model or reasoning level in a chat. The plugin creates `.dsh/cordis.patch.yml` in the project root if needed and updates only the `model` field.
 
 Start a new chat in the same project to see the saved choice. Existing chats keep their selections. Opening a project or resuming a chat alone leaves the file untouched.
+
+If the workspace model or reasoning level is unavailable, a warning appears above the message box. Check which model is selected before sending.
 
 ### Configure project MCP servers
 
@@ -192,9 +194,11 @@ To combine examples, put all entries under **one** `mcp:` key. The example adds 
 
 Save the file and run `/workspace reload` in chat. Then run `/workspace` to check the model source and server status.
 
-If the project file cannot be read or parsed, reload reports an error and stops the previous project connections. Any existing blocks on global servers stay in place. Fix the file and run `/workspace reload` again. An empty file or `{}` restores the defaults.
+If the project file cannot be read or parsed, reload reports an error and stops the previous project connections. Any existing blocks on global servers stay in place. Fix the file and run `/workspace reload` again. If the workspace is paused, click **Enable** again after fixing the file. An empty file or `{}` restores the defaults.
 
 If a project replacement cannot start because its program is missing or disallowed, check the service row. **Using global** means the same-named server still follows DSH’s global settings and permissions. **Blocked** means the project server is unavailable and no global fallback is active. To explicitly block a global server in this project, set its entry to `false`.
+
+Avoid double underscores (`__`) in server names. DSH uses them to separate server and tool names. If a name is ambiguous, the plugin skips that entry. A warning identifies any server that still follows global settings despite a request to disable it.
 
 ### Manage workspace MCP permissions
 
@@ -203,7 +207,7 @@ When you first open a project, **Workspace MCP** above the message box lists the
 | Choice | Effect |
 | --- | --- |
 | **Not now** | Collapse the list. Open it again whenever you want to review it. |
-| **This chat** | Allow the list for the lifetime of this active chat, including retries. No approval is saved. |
+| **This time** | Allow the list for this chat’s current Agent, including retries. If DSH recreates the Agent, you’ll need to approve the list again. |
 | **Always allow** | Remember the list for this workspace across chats and restarts. Web and Desktop keep separate approvals. |
 
 Approval covers the entire launch list. Changes to programs, arguments or environment values require a new review. Model changes and YAML formatting alone keep your approval. Choose **Disable** to revoke it.

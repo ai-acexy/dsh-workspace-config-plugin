@@ -6,6 +6,10 @@ import { resourceTools } from './isolation.js'
 
 type HostServers = ReturnType<Context['mcpManager']['list']>
 
+export function ambiguousNamespace(name: string, host: HostServers) {
+  return name.includes('__') || host.some(other => other.configured && other.name.startsWith(name + '__'))
+}
+
 // An unrelated server can reconnect without changing any project binding.
 // Track namespace collisions and additions too, including an inactive disable.
 export function hostSnapshot(host: HostServers, servers: readonly ProjectServer[]) {
@@ -37,7 +41,7 @@ export function eligible(ctx: Context, agent: Agent, names: string[], launching:
     }
   }
   return names.every(name => {
-    if (name.includes('__') || host.some(other => other.name.startsWith(name + '__'))) return false
+    if (ambiguousNamespace(name, host)) return false
     const tools = visible.filter(tool => tool.name.startsWith('mcp__' + name + '__'))
     if (!tools.every(tool => ctx.tools.getRegistration(tool.name, agent) === ctx.tools.getRegistration(tool.name))) return false
     const global = host.find(item => item.name === name)

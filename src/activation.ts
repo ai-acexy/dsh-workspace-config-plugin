@@ -7,17 +7,20 @@ export interface ServiceStatus {
   state: 'inherited' | 'disabled' | 'blocked' | 'fallback' | 'pending' | 'queued' | 'starting' | 'ready' | 'timeout' | 'failed' | 'disconnected'
   ms?: number
   elapsed?: number
+  disableFailed?: boolean
 }
 
 export interface WorkspaceView {
   phase: 'ready' | 'starting' | 'degraded' | 'blocked' | 'suspended' | 'paused' | 'pending'
   summary: string
+  modelUnavailable?: boolean
   services: Array<ServiceStatus & { name: string, tools: string[] }>
 }
 
 export interface ActiveWorkspace {
   names: ReadonlySet<string>
   readonly workspaceModel?: ModelSelection
+  modelSelected(): void
   checkInherited(check: () => boolean): boolean
   canRetry(): boolean
   retry(signal: AbortSignal, target?: string): Promise<string>
@@ -49,8 +52,9 @@ export function formatServices(services: ReadonlyMap<string, ServiceStatus>, inh
   for (const name of inherited) {
     if (!current.has(name) && /^[\w-]{1,32}$/.test(name)) current.set(name, { state: 'inherited' })
   }
-  const rows = [...current].map(([name, { state, ms, elapsed }]) => {
+  const rows = [...current].map(([name, { state, ms, elapsed, disableFailed }]) => {
     const label = state === 'failed' ? 'startup failed'
+      : disableFailed ? 'fallback (disable not applied, inherits Host settings)'
       : state === 'fallback' ? 'fallback (project blocked, inherits Host settings)' : state
     const time = ms === undefined ? '' : '  ' + ms + ' ms'
     const limit = state === 'timeout' ? ' limit  ' + elapsed + ' ms elapsed' : ''
@@ -108,6 +112,9 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
     const state: ActiveWorkspace = {
       names,
       get workspaceModel() { return modelStatus === 'workspace' ? plan.model : undefined },
+      modelSelected() {
+        if (modelStatus === 'unavailable') modelStatus = 'session'
+      },
       checkInherited: mask?.checkInherited ?? (check => check()),
       canRetry: () => valid() && failures.size > 0 && !starting,
       async retry(request, target) {
@@ -168,7 +175,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
           const names = status.state === 'ready' ? tools?.get(name) : undefined
           return [{ name, ...status, tools: names ?? [] }]
         })
-        return { phase, summary, services: catalog }
+        return { phase, summary, services: catalog, modelUnavailable: model === 'unavailable' }
       },
       details: inherited => valid() ? formatServices(services, inherited) : '',
     }

@@ -49,6 +49,7 @@ export function registerWorkspaceRpc(ctx: Context, workspaceConfig: WorkspaceCon
           workspaceId: view.workspaceId, paused: view.paused,
           phase: view.phase, starting: view.starting, services: view.services,
           inspectionFailed: view.inspectionFailed, saveFailed: view.saveFailed,
+          modelUnavailable: view.modelUnavailable,
           // The mention menu only needs the catalog. Never send environment values or trust digests.
           review: method === 'panel' ? view.review : undefined,
         } : null }

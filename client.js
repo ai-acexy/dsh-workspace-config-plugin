@@ -10,7 +10,9 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(namespace, {
           en: {
-            inspectionFailed: 'Settings failed to load. See /workspace.',
+            inspectionFailed: 'Could not load workspace settings. Check .dsh/cordis.patch.yml and file permissions.',
+            modelUnavailable: 'Workspace model unavailable. Check the selected model before sending.',
+            disableFailed: 'Could not disable {names}. Global MCP settings still apply.',
             saveFailed: 'Model not saved. See /workspace.',
             group: 'Workspace MCP', ready: 'Connected', queued: 'Queued', starting: 'Starting',
             disabled: 'Disabled', blocked: 'Blocked', tools: '{count} tools', tool: '{count} tool', insert: 'Mention',
@@ -26,13 +28,16 @@ window.__ModuleLoader__.load({
             disableHint: 'Revoke workspace approval and restore global MCP. Keep current models.',
             enableHint: 'Enable settings. Review MCP before starting.',
             pending: 'Review', add: 'Add', replace: 'Replace',
-            later: 'Not now', once: 'This chat', always: 'Always allow',
+            later: 'Not now', once: 'This time', always: 'Always allow',
+            onceHint: 'Only for the current Agent in this chat. A new Agent needs fresh approval.',
             warning: 'Run these programs with DSH permissions?', dynamic: 'Packages may be downloaded and can change.',
             remember: 'Remember this list for this workspace.',
             error: 'Action failed. See /workspace.',
           },
           zh: {
-            inspectionFailed: '配置加载失败，见 /workspace',
+            inspectionFailed: '配置加载失败，请检查 .dsh/cordis.patch.yml 和读取权限。',
+            modelUnavailable: '工作区模型不可用，发送前请确认当前所选模型。',
+            disableFailed: '未能禁用 {names}，仍沿用全局 MCP 设置。',
             saveFailed: '模型未保存，见 /workspace',
             group: '工作区 MCP', ready: '已连接', queued: '排队中', starting: '启动中',
             disabled: '已禁用', blocked: '已阻止', tools: '{count} 个工具', insert: '引用',
@@ -49,12 +54,15 @@ window.__ModuleLoader__.load({
             enableHint: '启用工作区配置，启动 MCP 前需授权。',
             pending: '待授权', add: '新增', replace: '替换',
             later: '暂不加载', once: '仅本次', always: '始终允许',
+            onceHint: '仅当前对话的 Agent 在本次运行期间有效，Agent 重建后需重新授权。',
             warning: '允许以下程序以 DSH 权限运行？', dynamic: '可能下载并运行软件包，内容可能变化。',
             remember: '本工作区记住这份清单。',
             error: '操作失败，见 /workspace',
           },
           ja: {
-            inspectionFailed: '設定の読み込みに失敗。詳細は /workspace',
+            inspectionFailed: '設定を読み込めません。.dsh/cordis.patch.yml と読み取り権限を確認してください。',
+            modelUnavailable: 'プロジェクトのモデルを利用できません。送信前に選択中のモデルを確認してください。',
+            disableFailed: '{names} を無効にできません。グローバル MCP 設定が適用されます。',
             saveFailed: 'モデルの保存に失敗。詳細は /workspace',
             group: 'プロジェクト MCP', ready: '接続済み', queued: '待機中', starting: '起動中',
             disabled: '無効', blocked: 'ブロック中', tools: 'ツール {count} 件', insert: '参照',
@@ -67,16 +75,19 @@ window.__ModuleLoader__.load({
             settings: 'プロジェクト設定', paused: '無効', enabled: '有効',
             degraded: '一部利用可', suspended: '一時停止中',
             enable: '有効化', disable: '無効化',
-            disableHint: '許可を取り消し、全チャットでグローバル MCP に戻します。モデルは維持します。',
+            disableHint: 'このワークスペースの許可を取り消し、グローバル MCP に戻します。選択中のモデルは維持します。',
             enableHint: '有効化後、MCP の起動には許可が必要です。',
             pending: '要確認', add: '追加', replace: '置換',
             later: '後で', once: '今回のみ', always: '常に許可',
+            onceHint: 'このチャットの現在の Agent が終了するまで有効です。再作成後は再度許可が必要です。',
             warning: 'DSH の権限で実行しますか？', dynamic: 'パッケージは取得時に変わる場合があります。',
             remember: 'このワークスペースで一覧を記憶します。',
             error: '操作に失敗。詳細は /workspace',
           },
           es: {
-            inspectionFailed: 'Error al cargar ajustes. Ver /workspace.',
+            inspectionFailed: 'No se pudieron cargar los ajustes. Revisa .dsh/cordis.patch.yml y los permisos de lectura.',
+            modelUnavailable: 'El modelo del proyecto no está disponible. Comprueba el modelo antes de enviar.',
+            disableFailed: 'No se pudo desactivar {names}. Se mantienen los ajustes globales de MCP.',
             saveFailed: 'Modelo sin guardar. Ver /workspace.',
             group: 'MCP del proyecto', ready: 'Conectado', queued: 'En cola', starting: 'Iniciando',
             disabled: 'Desactivado', blocked: 'Bloqueado', tools: '{count} herramientas', tool: '{count} herramienta', insert: 'Mencionar',
@@ -92,13 +103,16 @@ window.__ModuleLoader__.load({
             disableHint: 'Revocar el permiso del proyecto y restaurar el MCP global sin cambiar los modelos.',
             enableHint: 'Activar y revisar MCP antes de iniciarlo.',
             pending: 'Revisar', add: 'Añadir', replace: 'Sustituir',
-            later: 'Ahora no', once: 'Este chat', always: 'Permitir siempre',
+            later: 'Ahora no', once: 'Esta vez', always: 'Permitir siempre',
+            onceHint: 'Solo para el agente actual de este chat. Si se vuelve a crear, hará falta otro permiso.',
             warning: '¿Ejecutar con los permisos de DSH?', dynamic: 'Los paquetes pueden descargarse y cambiar.',
             remember: 'Recordar esta lista en este proyecto.',
             error: 'Error en la acción. Ver /workspace.',
           },
           fr: {
-            inspectionFailed: 'Réglages non chargés. Voir /workspace.',
+            inspectionFailed: 'Réglages non chargés. Vérifiez .dsh/cordis.patch.yml et les droits de lecture.',
+            modelUnavailable: 'Modèle du projet indisponible. Vérifiez le modèle sélectionné avant l’envoi.',
+            disableFailed: 'Impossible de désactiver {names}. Les réglages MCP globaux restent en vigueur.',
             saveFailed: 'Modèle non enregistré. Voir /workspace.',
             group: 'MCP du projet', ready: 'Connecté', queued: 'En attente', starting: 'Démarrage',
             disabled: 'Désactivé', blocked: 'Bloqué', tools: '{count} outils', tool: '{count} outil', insert: 'Mentionner',
@@ -114,13 +128,16 @@ window.__ModuleLoader__.load({
             disableHint: 'Révoquer l’autorisation du projet et rétablir le MCP global sans changer les modèles.',
             enableHint: 'Activer et valider MCP avant le démarrage.',
             pending: 'À valider', add: 'Ajout', replace: 'Remplacement',
-            later: 'Plus tard', once: 'Ce chat', always: 'Toujours autoriser',
+            later: 'Plus tard', once: 'Cette fois', always: 'Toujours autoriser',
+            onceHint: 'Pour l’agent actuel de cette conversation. Un nouvel agent nécessitera une nouvelle autorisation.',
             warning: 'Exécuter avec les droits de DSH ?', dynamic: 'Les paquets téléchargés peuvent changer.',
             remember: 'Mémoriser cette liste pour ce projet.',
             error: 'Échec de l’action. Voir /workspace.',
           },
           de: {
-            inspectionFailed: 'Laden fehlgeschlagen. Siehe /workspace.',
+            inspectionFailed: 'Laden fehlgeschlagen. Bitte .dsh/cordis.patch.yml und Leserechte prüfen.',
+            modelUnavailable: 'Projektmodell nicht verfügbar. Vor dem Senden das ausgewählte Modell prüfen.',
+            disableFailed: '{names} konnte nicht deaktiviert werden. Die globalen MCP-Einstellungen gelten weiterhin.',
             saveFailed: 'Modell nicht gespeichert. Siehe /workspace.',
             group: 'Projekt-MCP', ready: 'Verbunden', queued: 'Wartet', starting: 'Startet',
             disabled: 'Deaktiviert', blocked: 'Blockiert', tools: '{count} Tools', tool: '{count} Tool', insert: 'Erwähnen',
@@ -136,13 +153,16 @@ window.__ModuleLoader__.load({
             disableHint: 'Projektfreigabe widerrufen und globales MCP wiederherstellen. Modelle bleiben erhalten.',
             enableHint: 'Aktivieren und MCP vor dem Start prüfen.',
             pending: 'Prüfen', add: 'Neu', replace: 'Ersetzen',
-            later: 'Später', once: 'Dieser Chat', always: 'Immer erlauben',
+            later: 'Später', once: 'Diesmal', always: 'Immer erlauben',
+            onceHint: 'Nur für den aktuellen Agenten dieses Chats. Ein neuer Agent braucht eine neue Freigabe.',
             warning: 'Mit DSH-Rechten ausführen?', dynamic: 'Pakete können heruntergeladen werden und sich ändern.',
             remember: 'Liste für dieses Projekt merken.',
             error: 'Aktion fehlgeschlagen. Siehe /workspace.',
           },
           ru: {
-            inspectionFailed: 'Настройки не загружены. См. /workspace.',
+            inspectionFailed: 'Настройки не загружены. Проверьте .dsh/cordis.patch.yml и права на чтение.',
+            modelUnavailable: 'Модель проекта недоступна. Перед отправкой проверьте выбранную модель.',
+            disableFailed: 'Не удалось отключить {names}. Действуют глобальные настройки MCP.',
             saveFailed: 'Модель не сохранена. См. /workspace.',
             group: 'MCP проекта', ready: 'Подключено', queued: 'В очереди', starting: 'Запуск',
             disabled: 'Отключено', blocked: 'Заблокировано', tools: '{count} инструментов', tool: '{count} инструмент', toolsFew: '{count} инструмента', insert: 'Упомянуть',
@@ -158,13 +178,16 @@ window.__ModuleLoader__.load({
             disableHint: 'Отозвать разрешение проекта и вернуть глобальные MCP, сохранив модели.',
             enableHint: 'Включить и проверить MCP перед запуском.',
             pending: 'Проверить', add: 'Добавить', replace: 'Заменить',
-            later: 'Позже', once: 'Этот чат', always: 'Разрешать всегда',
+            later: 'Позже', once: 'Один раз', always: 'Разрешать всегда',
+            onceHint: 'Только для текущего агента этого чата. Новому агенту потребуется новое разрешение.',
             warning: 'Запустить с правами DSH?', dynamic: 'Загружаемые пакеты могут измениться.',
             remember: 'Запомнить список для проекта.',
             error: 'Ошибка действия. См. /workspace.',
           },
           pt: {
-            inspectionFailed: 'Erro ao carregar ajustes. Veja /workspace.',
+            inspectionFailed: 'Erro ao carregar ajustes. Verifique .dsh/cordis.patch.yml e as permissões de leitura.',
+            modelUnavailable: 'Modelo do projeto indisponível. Confira o modelo selecionado antes de enviar.',
+            disableFailed: 'Não foi possível desativar {names}. Os ajustes globais de MCP continuam em vigor.',
             saveFailed: 'Modelo não salvo. Veja /workspace.',
             group: 'MCP do projeto', ready: 'Conectado', queued: 'Na fila', starting: 'Iniciando',
             disabled: 'Desativado', blocked: 'Bloqueado', tools: '{count} ferramentas', tool: '{count} ferramenta', insert: 'Mencionar',
@@ -180,7 +203,8 @@ window.__ModuleLoader__.load({
             disableHint: 'Revogar a permissão do projeto e restaurar o MCP global sem alterar os modelos.',
             enableHint: 'Ativar e revisar o MCP antes de iniciar.',
             pending: 'Revisar', add: 'Adicionar', replace: 'Substituir',
-            later: 'Agora não', once: 'Neste chat', always: 'Permitir sempre',
+            later: 'Agora não', once: 'Desta vez', always: 'Permitir sempre',
+            onceHint: 'Apenas para o agente atual desta conversa. Um novo agente precisará de outra permissão.',
             warning: 'Executar com as permissões do DSH?', dynamic: 'Os pacotes podem ser baixados e mudar.',
             remember: 'Lembrar esta lista neste projeto.',
             error: 'Falha na ação. Veja /workspace.',
@@ -598,12 +622,12 @@ window.__ModuleLoader__.load({
               title: name ? undefined : t('scope'), 'aria-description': t('scope'),
             }, retrying ? t('retrying') : label)
           }
-          function service({ name, state, ms, tools }) {
+          function service({ name, state, ms, tools, disableFailed }) {
             const ready = state === 'ready'
             const open = selected === name
             const timeout = state === 'timeout'
             const status = t(state) + (timeout ? ' · ' + duration(ms / 1000, 'second') : '')
-            const title = state === 'fallback' ? t('fallbackHint')
+            const title = disableFailed ? t('disableFailed', { names: name }) : state === 'fallback' ? t('fallbackHint')
               : ready && ms !== undefined ? status + ' · ' + duration(ms, 'millisecond') : status
             const short = timeout ? duration(ms / 1000, 'second', 'narrow') : retryable.has(state) ? t(state + 'Short') : undefined
             const count = toolCount(tools.length)
@@ -648,7 +672,8 @@ window.__ModuleLoader__.load({
                 services.filter(item => item.state !== 'pending').map(service)),
               h('div', { className: 'line choices' }, ['later', 'once', 'always'].map(choice =>
                 h('button', { key: choice, type: 'button', className: 'action ' + choice,
-                  disabled: busy, title: choice === 'always' ? t('remember') : undefined,
+                  disabled: busy, title: choice === 'always' ? t('remember') : choice === 'once' ? t('onceHint') : undefined,
+                  'aria-description': choice === 'once' ? t('onceHint') : undefined,
                   onClick: () => operate(choice) }, t(choice)))))
           }
           const count = review ? t('pending') + ' ' + review.items.length : total ? connected + '/' + total : t('disabled')
@@ -684,7 +709,25 @@ window.__ModuleLoader__.load({
             hasServers && expanded && (review ? authorization() : h('div', { className: 'panel' }, services.map(service))))
         }
 
+        // DSH unmounts the workspace mark while the picker names a different
+        // workspace. Keep that signal local to the conversation displaying it.
+        const WorkspaceMatch = React.createContext(null)
+        function WorkspaceFrame({ hero, children }) {
+          const [confirmed, confirm] = React.useState()
+          const value = React.useMemo(() => ({ hero, confirmed, confirm }), [hero, confirmed])
+          return h(WorkspaceMatch.Provider, { value }, children)
+        }
+        function WorkspaceMark({ workspaceSession }) {
+          const confirm = React.useContext(WorkspaceMatch)?.confirm
+          React.useLayoutEffect(() => {
+            confirm?.(workspaceSession)
+            return () => confirm?.(undefined)
+          }, [confirm, workspaceSession])
+          return null
+        }
+
         function ServiceNotice({ workspaceSession, t }) {
+          const match = React.useContext(WorkspaceMatch)
           const [notice, setNotice] = React.useState()
           React.useEffect(() => {
             const session = ctx.sessions.binding(workspaceSession)?.session
@@ -728,13 +771,27 @@ window.__ModuleLoader__.load({
               listeners.delete(schedule)
             }
           }, [workspaceSession])
-          if (!notice || notice.workspaceSession !== workspaceSession) return null
+          if (!notice || notice.workspaceSession !== workspaceSession ||
+              (match?.hero && match.confirmed !== workspaceSession)) return null
+          const unmasked = notice.services.filter(item => item.disableFailed).map(item => item.name)
+          const warnings = []
+          if (notice.inspectionFailed) warnings.push(t('inspectionFailed'))
+          if (notice.saveFailed) warnings.push(t('saveFailed'))
+          if (notice.modelUnavailable) warnings.push(t('modelUnavailable'))
+          if (unmasked.length) warnings.push(t('disableFailed', { names: unmasked.join(', ') }))
           return h(React.Fragment, { key: workspaceSession },
-            (notice.inspectionFailed || notice.saveFailed) && h('div', { role: 'status', style: { ...dock, fontSize: 13 } },
-              t(notice.inspectionFailed ? 'inspectionFailed' : 'saveFailed')),
+            warnings.length > 0 && h('div', { role: 'status', style: { ...dock, fontSize: 13 } },
+              warnings.map(text => h('div', { key: text }, text))),
             notice.workspaceId && h(ServiceList, { key: notice.review?.id ?? notice.workspaceId, ...notice, t }))
         }
 
+        ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+          name: 'conversation.hero.frame', id: namespace,
+        }, WorkspaceFrame))
+        ctx.slots.inject('conversation.hero.workspace.mark', () => ctx.slots.register({
+          name: 'conversation.hero.workspace.mark', id: namespace,
+          inject: sessionId => ({ workspaceSession: sessionId }),
+        }, WorkspaceMark))
         ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
           name: 'conversation.input.dock', id: namespace, order: 15, locale: namespace,
           inject: sessionId => ({ workspaceSession: sessionId }),

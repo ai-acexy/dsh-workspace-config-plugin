@@ -12,9 +12,15 @@ function setup() {
   let generation = {}
   const views = new Map()
   const sessions = new Map()
-  let notice
+  const slots = new Map()
+  let match
+  let cleanup
   const states = []
   const React = {
+    createContext: () => ({ Provider: 'provider' }),
+    useContext: () => match,
+    useLayoutEffect: setup => { cleanup = setup() },
+    useMemo: compute => compute(),
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: initial => [states.length ? states.shift() : initial, () => {}],
     useRef: current => ({ current }),
@@ -27,7 +33,7 @@ function setup() {
       bind: () => (key, params) => messages[active][key].replace(/\{(\w+)\}/g, (_, name) => params[name]),
     },
     effect: setup => setup(),
-    slots: { inject(_, install) { install() }, register(_, component) { notice = component } },
+    slots: { inject(_, install) { install() }, register({ name }, component) { slots.set(name, component) } },
     remote: { $on() {} },
     inputTriggers: { registerSource(value) { source = value } },
     sessions: { binding: id => sessions.get(id), subagentAddress: () => undefined },
@@ -44,6 +50,7 @@ function setup() {
     load({ factory }) { factory(() => React).apply(ctx) },
   } } })
   const signal = new AbortController().signal
+  const notice = slots.get('conversation.input.dock')
   const candidates = (sessionId, query = '') => source.candidates({ sessionId }, { query, signal })
   const set = (id, services) => {
     if (!sessions.has(id)) sessions.set(id, { session: { getSnapshot: () => ({ openState: 'open' }) } })
@@ -51,6 +58,18 @@ function setup() {
   }
   return {
     source, candidates, signal, set, messages,
+    renderNotice(data) {
+      states.push({ workspaceSession: 'A', workspaceId: 'project', services: [], ...data })
+      return notice({ workspaceSession: 'A', t: ctx.locale.bind() })
+    },
+    frame(hero) {
+      match = slots.get('conversation.hero.frame')({ hero }).props.value
+      match.confirm = session => { match.confirmed = session }
+    },
+    mark(session) {
+      cleanup?.()
+      if (session) slots.get('conversation.hero.workspace.mark')({ workspaceSession: session })
+    },
     panel(phase, services = [], review) {
       states.push({ workspaceSession: 'A', workspaceId: 'project', phase, services,
         starting: phase === 'starting', paused: phase === 'paused', review })
@@ -78,9 +97,44 @@ test('the review lists exact arguments, shows all three choices and collapses af
     const { body, label } = panel('pending', services, review)
     const text = JSON.stringify(body)
     assert.equal(label, messages[locale].pending)
-    for (const key of ['later', 'once', 'always', 'replace', 'dynamic']) assert.ok(text.includes(messages[locale][key]))
+    for (const key of ['later', 'once', 'onceHint', 'always', 'replace', 'dynamic']) assert.ok(text.includes(messages[locale][key]))
     for (const value of ['example-mcp', 'a b', 'EXAMPLE_MODE', review.root]) assert.ok(text.includes(value))
     assert.ok(!panel('pending', services, { ...review, deferred: true }).body)
+  }
+})
+
+test('the blank composer hides old controls until its workspace mark matches the session', () => {
+  const h = setup()
+  h.frame(true)
+  assert.equal(h.renderNotice(), null)
+  h.mark('A')
+  assert.ok(h.renderNotice())
+  h.mark(undefined)
+  assert.equal(h.renderNotice(), null)
+  h.mark('B')
+  assert.equal(h.renderNotice(), null)
+  h.mark('A')
+  assert.ok(h.renderNotice())
+  h.mark(undefined)
+  h.frame(false)
+  assert.ok(h.renderNotice())
+  assert.equal(h.renderNotice({ workspaceSession: 'B' }), null)
+})
+
+test('all locales surface model and disable failures even when the MCP summary shows fallback', () => {
+  const h = setup()
+  for (const [locale, messages] of Object.entries(h.messages)) {
+    h.language(locale)
+    const warning = data => JSON.stringify(h.renderNotice(data).children[0])
+    const fallback = { state: 'fallback', tools: [] }
+    const mixed = warning({ modelUnavailable: true,
+      services: [{ ...fallback, name: 'shared', disableFailed: true }, { ...fallback, name: 'other' }] })
+    assert.ok(mixed.includes(messages.modelUnavailable))
+    assert.ok(mixed.includes(messages.disableFailed.replace('{names}', 'shared')))
+    assert.ok(!mixed.includes('other'))
+    assert.ok(warning({ modelUnavailable: true }).includes(messages.modelUnavailable))
+    assert.ok(warning({ inspectionFailed: true, paused: true }).includes('cordis.patch.yml'))
+    assert.equal(warning({}), 'false')
   }
 })
 

@@ -16,7 +16,7 @@ import { applyingWorkspaceModel } from './model.js'
 import { saveWorkspaceModel } from './model-sync.js'
 import { activate, formatServices, type ActiveWorkspace, type ServiceStatus } from './activation.js'
 import { isMcpTool } from './isolation.js'
-import { eligible, hostSnapshot } from './policy.js'
+import { ambiguousNamespace, eligible, hostSnapshot } from './policy.js'
 import { registerWorkspaceRpc, type Operation, type WorkspacePreview, type WorkspaceReview } from './rpc.js'
 import { PolicyError, resolveLaunch, unchanged, type ProgramRule } from './review.js'
 import type { ApprovedLaunch } from './scoped-client.js'
@@ -90,8 +90,11 @@ function describeServices(plan: ReadonlyMap<string, Action>, skipped: ReadonlySe
     if (action === 'disable' || action === 'inactive') services.set(name, { state: 'disabled' })
   }
   for (const name of skipped) {
-    const inherited = plan.get(name) === 'replace' || plan.get(name) === 'inherit'
-    services.set(name, { state: inherited && !masks.has(name) ? 'fallback' : 'blocked' })
+    const action = plan.get(name)
+    const inherited = action === 'replace' || action === 'inherit' || action === 'disable'
+    if (!inherited || masks.has(name)) services.set(name, { state: 'blocked' })
+    else if (action === 'disable') services.set(name, { state: 'fallback', disableFailed: true })
+    else services.set(name, { state: 'fallback' })
   }
   return services
 }
@@ -133,10 +136,20 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   function panelOwner(agent: Agent, entry: Observation) {
-    if (!entry.active && entry.state?.kind !== 'plan-only' && entry.outcome !== 'revoked' &&
-        entry.state?.kind !== 'revoked') return
+    const configured = entry.active || entry.state?.kind === 'plan-only' || entry.outcome === 'revoked' ||
+      entry.state?.kind === 'revoked'
+    if (!configured && (!supported || entry.state?.kind !== 'inspection-failed')) return
     const owner = resolveOwner(agent)
-    if (owner && (!entry.workspace || entry.workspace === owner.id)) return owner
+    if (!owner || (entry.workspace && entry.workspace !== owner.id)) return
+    if (configured) return owner
+    // An invalid edit must not remove the only way to resume a paused workspace.
+    if (matchesRoot(agent.session.header.cwd, owner.root)) {
+      try {
+        if (storeFor(owner).read() === 'revoked') return owner
+      } catch {
+        // Never offer a control for an unverified record.
+      }
+    }
   }
 
   function preview(agent: Agent): WorkspacePreview | undefined {
@@ -158,6 +171,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       starting: phase === 'starting',
       inspectionFailed: entry.state?.kind === 'inspection-failed',
       saveFailed: !!entry.saveError,
+      modelUnavailable: view?.modelUnavailable,
       review: owner && phase === 'pending' ? entry.review?.prompt : undefined,
       services: view?.services ?? [],
     }
@@ -239,10 +253,15 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   ctx.on('session/event', (session, event) => {
-    if (event.type !== 'model/selection' || config.syncModel === false) return
+    if (event.type !== 'model/selection') return
     const agent = ctx.agents.get(session.id)
     if (!agent || agent.session !== session || applyingWorkspaceModel(agent)) return
     const entry = live.get(agent)
+    if (entry?.active && current(agent, entry)) {
+      entry.active.modelSelected()
+      if (config.syncModel === false) refreshMenu(agent, entry)
+    }
+    if (config.syncModel === false) return
     const owner = resolveOwner(agent)
     if (!entry || !owner || !supported || profile.home === join(owner.root, '.dsh') ||
         !matchesRoot(session.header.cwd, owner.root) || session.header.origin || session.header.delegationDepth) return
@@ -366,7 +385,10 @@ export function apply(ctx: Context, config: Config = {}): void {
         (!hostUnchanged || hostUnchanged(ctx.mcpManager.list())) && snapshot.unchanged()
     }
     if (!valid() || signal.aborted) return failure('Workspace policy or ownership unavailable.')
-    const enabled = snapshot.servers.filter(server => server.enabled)
+    // Quarantine ambiguous names before resolving executable paths or asking
+    // for consent. Keep the full Host eligibility checks on the remaining plan.
+    const ambiguous = new Set(names.filter(name => ambiguousNamespace(name, host)))
+    const enabled = snapshot.servers.filter(server => server.enabled).filter(server => !ambiguous.has(server.name))
     const offline = new Set(host.filter(item => item.status.state !== 'connected').map(item => item.name))
     const resolve = async (server: typeof enabled[number], index: number) => {
       try {
@@ -380,10 +402,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     const results = await Promise.all(enabled.map(resolve))
     const launches = results.filter(item => 'executable' in item)
     const blocked = results.filter(item => 'blocked' in item)
-    const issues = [...(snapshot.issues ?? []), ...blocked.map(item => item.issue)]
-    const skipped = new Set([...blocked.map(item => item.blocked), ...(snapshot.unsupported ?? [])])
+    const issues = [...(snapshot.issues ?? []), ...blocked.map(item => item.issue),
+      ...[...ambiguous].map(name => 'mcp.' + name + ': ambiguous tool namespace' +
+        (plan.get(name) === 'disable' ? ', disable not applied' : ''))]
+    const skipped = new Set([...ambiguous, ...blocked.map(item => item.blocked), ...(snapshot.unsupported ?? [])])
     // Keep earlier masks on a failed replacement. Never start a skipped command.
-    const applied = names.filter(name => !skipped.has(name) || offline.has(name) || entry.active?.names.has(name))
+    const applied = names.filter(name => !skipped.has(name) || entry.active?.names.has(name) ||
+      (offline.has(name) && !ambiguous.has(name)))
     for (const name of snapshot.unsupported ?? []) {
       if (entry.active?.names.has(name)) applied.push(name)
     }
@@ -406,7 +431,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
     if (!await recheck() || signal.aborted) return failure('Workspace changed. Nothing started.')
     if (action === 'enable' && store.read() === 'revoked') resume()
-    const key = launches.length ? approvalKey(owner, profile.name, plan, launches) : undefined
+    const effectivePlan = ambiguous.size ? new Map([...plan].filter(([name]) => !ambiguous.has(name))) : plan
+    const key = launches.length ? approvalKey(owner, profile.name, effectivePlan, launches) : undefined
     if (entry.once !== key) entry.once = undefined
     const approved = (stored: string | undefined) => !key || entry.once === key || stored === key
     if (action === 'once' || action === 'always') {
@@ -683,7 +709,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!current(agent, entry)) return { kind: 'error', text: 'Agent unavailable.' }
       const status = entry.active?.view().summary ?? entry.state?.text ?? 'pending'
       const detail = entry.active && entry.state?.kind === 'inspection-failed' ? entry.state.text
-        : entry.outcome && !entry.active?.valid() ? entry.outcome : ''
+        : entry.outcome && entry.outcome !== status && !entry.active?.valid() ? entry.outcome : ''
       const retry = !entry.task && entry.active?.canRetry()
       const report = serviceReport(entry)
       return {
