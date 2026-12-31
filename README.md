@@ -43,10 +43,10 @@ If `@latest` picks an older build, retry after pnpm’s default 24-hour waiting 
 
 **Start Web**
 
-Stop any running Web session with `Ctrl+C` first. Keep `pnpm` in the launch command so DSH can check for plugin updates.
+Stop any running Web session with `Ctrl+C` first. On macOS and Linux, this command lets Web find `pnpm` and [keeps MCP servers from inheriting the package list](#troubleshooting-web-with-npx).
 
 ```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest env -u npm_config_package dsh web
 ```
 
 **Uninstall the plugin**
@@ -114,7 +114,7 @@ Start a new chat in a local workspace in Web or Desktop and run `/workspace`. A 
 <summary>Troubleshoot compatibility and update errors</summary>
 
 - DSH blocks an **incompatible plugin** from loading. Your DSH version must fall within the plugin's [`engines.dsh` range](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md). Install a compatible plugin and restart Web or Desktop. If npm has no matching release yet, build a [local package](#local-package) from compatible source.
-- A **failed update check** alone does not prevent MCP servers from starting. If the details show `spawn pnpm ENOENT`, restart Web using the launch command above with `-p pnpm` so DSH can find `pnpm`.
+- If **checking for updates fails** or an MCP server reports `sh: github:…: No such file or directory`, see [Troubleshooting Web with npx](#troubleshooting-web-with-npx).
 
 </details>
 
@@ -192,6 +192,10 @@ To combine examples, put all entries under **one** `mcp:` key. The example adds 
 
 Save the file and run `/workspace reload` in chat. Then run `/workspace` to check the model source and server status.
 
+If the project file cannot be read or parsed, reload reports an error and stops the previous project connections. Any existing blocks on global servers stay in place. Fix the file and run `/workspace reload` again. An empty file or `{}` restores the defaults.
+
+If a project replacement cannot start because its program is missing or disallowed, check the service row. **Using global** means the same-named server still follows DSH’s global settings and permissions. **Blocked** means the project server is unavailable and no global fallback is active. To explicitly block a global server in this project, set its entry to `false`.
+
 ### Manage workspace MCP permissions
 
 When you first open a project, **Workspace MCP** above the message box lists the servers waiting to start. Check the project directory and expand each entry to review additions, replacements, executable paths, arguments and environment variable names. You can chat before approving anything. Project programs stay stopped. A setting like `reports: false` takes effect immediately because it starts no program.
@@ -250,5 +254,30 @@ For program names, the plugin checks `$DSH_HOME/bin`, the DSH process's `PATH`, 
 Timeouts use positive whole milliseconds. The defaults are 60000 for startup (`startupTimeoutMs`), 60000 for each tool call (`toolCallTimeoutMs`) and 5000 for shutdown (`closeTimeoutMs`).
 
 </details>
+
+## Troubleshooting Web with npx
+
+### The plugin is running but Web cannot check for updates
+
+If the plugin details show `spawn pnpm ENOENT`, Web could not find `pnpm` to check the registry. The `-p pnpm` option makes pnpm available only for that invocation of `npx`. Include it when starting Web, even if you already used it to install the plugin. A failed update check alone does not prevent MCP servers from starting.
+
+### An MCP server fails with `sh: github:owner/repo: No such file or directory`
+
+If the server also uses `npx`, it can inherit the outer `npx -p` package list through `npm_config_package`. With that list set, [npx treats the first positional argument as a command](https://docs.npmjs.com/cli/v11/commands/npm-exec/). The shell then tries to run a file named `github:owner/repo`.
+
+### Restart Web with both fixes
+
+Stop Web with `Ctrl+C` and use the [Web launch command](#web-with-npx). On macOS and Linux, you can also define this function in Bash or Zsh to reuse the same options. `env -u npm_config_package` clears the inherited package list for DSH and its child processes while keeping `pnpm` on `PATH`.
+
+```sh
+dsh() {
+  npx -y -p pnpm -p @deepseek-ai/dsh@latest \
+    env -u npm_config_package dsh "$@"
+}
+
+dsh web
+```
+
+Retry the update check on the plugin details page. For an MCP startup error, retry the affected server in the Workspace MCP panel. You do not need to reinstall the plugin.
 
 [Apache License](https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/LICENSE)

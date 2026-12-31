@@ -4,7 +4,7 @@ import { isolateServers } from './isolation.js'
 import { createScopedClient, type ApprovedLaunch } from './scoped-client.js'
 
 export interface ServiceStatus {
-  state: 'inherited' | 'disabled' | 'blocked' | 'pending' | 'queued' | 'starting' | 'ready' | 'timeout' | 'failed' | 'disconnected'
+  state: 'inherited' | 'disabled' | 'blocked' | 'fallback' | 'pending' | 'queued' | 'starting' | 'ready' | 'timeout' | 'failed' | 'disconnected'
   ms?: number
   elapsed?: number
 }
@@ -36,7 +36,7 @@ export interface Activation {
   names: string[]
   launches: ApprovedLaunch[]
   valid(): boolean
-  recheck(): Promise<boolean>
+  recheck(targets?: readonly ApprovedLaunch[]): Promise<boolean>
   previous?: ActiveWorkspace
   eligible?(names: string[]): boolean
   changed?(): void
@@ -50,7 +50,8 @@ export function formatServices(services: ReadonlyMap<string, ServiceStatus>, inh
     if (!current.has(name) && /^[\w-]{1,32}$/.test(name)) current.set(name, { state: 'inherited' })
   }
   const rows = [...current].map(([name, { state, ms, elapsed }]) => {
-    const label = state === 'failed' ? 'startup failed' : state
+    const label = state === 'failed' ? 'startup failed'
+      : state === 'fallback' ? 'fallback (project blocked, inherits Host settings)' : state
     const time = ms === undefined ? '' : '  ' + ms + ' ms'
     const limit = state === 'timeout' ? ' limit  ' + elapsed + ' ms elapsed' : ''
     return name + '  ' + label + time + limit
@@ -67,9 +68,9 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
     let policyBlocked = false
     let cleanupFailed = false
     const valid = () => !policyBlocked && !cleanupFailed && !lifetime.signal.aborted && plan.valid()
-    async function fresh(attempt = cancellation) {
+    async function fresh(attempt = cancellation, targets?: readonly ApprovedLaunch[]) {
       if (attempt.aborted || !valid()) return false
-      return await plan.recheck() && !attempt.aborted && valid()
+      return await plan.recheck(targets) && !attempt.aborted && valid()
     }
     if (!await fresh()) throw new Error('Stale workspace plan')
     if (plan.previous) {
@@ -97,7 +98,8 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
     const disabled = [...names].filter(name => services.get(name)?.state === 'disabled').length
     const pending = [...services.values()].some(service => service.state === 'pending')
     const blockedOnly = !plan.launches.length && !plan.model && !disabled &&
-      [...services.values()].some(service => service.state === 'blocked')
+      [...services.values()].some(service => service.state === 'blocked') &&
+      ![...services.values()].some(service => service.state === 'fallback')
     const failures = new Map<string, string>()
     for (const { name } of plan.launches) services.set(name, { state: 'queued' })
     let closing: Promise<void> | undefined
@@ -116,10 +118,10 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
         if (starting || agent.status !== 'idle') return 'Workspace busy. Retry when idle.'
         return agent.runMaintenance(async maintenance => {
           const attempt = AbortSignal.any([request, maintenance, lifetime.signal])
-          if (!await fresh(attempt)) return stale
+          if (!await fresh(attempt, selected)) return stale
           // Only release failed clients. Keep the mask and every healthy binding in place.
           await Promise.all(selected.map(({ name }) => clients.get(name)?.()))
-          if (!await fresh(attempt)) return stale
+          if (!await fresh(attempt, selected)) return stale
           if (!state.checkInherited(() => plan.eligible?.(selected.map(item => item.name)) ?? true)) {
             return 'Restricted tool namespace. Nothing started.'
           }
@@ -127,7 +129,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
           plan.changed?.()
           try {
             await startClients(selected, attempt)
-            if (!await fresh(attempt)) return stale
+            if (!await fresh(attempt, selected)) return stale
           } finally {
             starting = false
             plan.changed?.()
@@ -173,7 +175,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
     async function startClients(launches: ApprovedLaunch[], attempt: AbortSignal) {
       async function connect(launch: ApprovedLaunch) {
         if (!mask) throw new Error('Missing MCP isolation')
-        if (!await fresh(attempt)) throw new Error('Stale workspace plan')
+        if (!await fresh(attempt, [launch])) throw new Error('Stale workspace plan')
         const started = performance.now()
         const { name, timeouts: { startupTimeoutMs } } = launch
         services.set(name, { state: 'starting' })

@@ -43,10 +43,10 @@ npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/ds
 
 **启动 Web**
 
-如果 Web 已在运行，先按 `Ctrl+C` 停止。启动时保留 `pnpm`，DSH 才能在界面中检查插件更新。
+如果 Web 已在运行，先按 `Ctrl+C` 停止。在 macOS 和 Linux 上，以下命令能让 Web 找到 `pnpm`，同时[避免 MCP 服务继承外层 npx 的包列表](#用-npx-启动-web-时的常见问题)。
 
 ```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh web
+npx -y -p pnpm -p @deepseek-ai/dsh@latest env -u npm_config_package dsh web
 ```
 
 **卸载插件**
@@ -114,7 +114,7 @@ DESKTOP_DSH="/path/to/resources/runtime/cli/bin/dsh"
 <summary>提示“不兼容”或“无法检查更新”怎么办？</summary>
 
 - **与当前 DSH 版本不兼容**意味着插件未加载。DSH 版本需落在插件声明的 [`engines.dsh` 范围](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md)内。请安装兼容的插件并重启对应的应用。若 npm 暂无匹配的包，可用兼容的源码构建[本地安装包](#本地安装包)。
-- **无法检查更新**本身不会阻止 MCP 启动。若详情显示 `spawn pnpm ENOENT`，请用上面包含 `-p pnpm` 的命令重启 Web，让 DSH 能找到 `pnpm`。
+- 若提示**无法检查更新**，或 MCP 服务启动时报 `sh: github:…: No such file or directory`，请参阅[用 npx 启动 Web 时的常见问题](#用-npx-启动-web-时的常见问题)。
 
 </details>
 
@@ -192,6 +192,10 @@ mcp:
 
 保存后，在对话中输入 `/workspace reload`，再用 `/workspace` 查看模型来源和服务状态。
 
+如果项目文件读取或解析失败，重载会报错并关闭原有项目连接，已生效的全局服务屏蔽会保留。修复文件后再次执行 `/workspace reload` 即可。清空文件或写入 `{}` 后重载会恢复默认设置。
+
+如果同名项目程序缺失或不符合启动策略，请查看服务行。**沿用全局**表示同名服务仍遵循 DSH 的全局设置和权限。**已阻止**表示项目服务不可用，也没有回退到全局服务。要明确禁用某个全局服务，请在项目中将该项设为 `false`。
+
 ### 管理工作区 MCP 授权
 
 首次打开项目时，输入框上方的 **工作区 MCP** 会列出待启动的服务。核对项目目录，展开每项查看是新增还是替换、实际程序、参数和环境变量名。确认前不会启动项目程序，仍可正常聊天。示例中的 `reports: false` 无需启动程序，直接生效。
@@ -250,5 +254,30 @@ model:
 超时使用正整数，单位为毫秒。启动超时 `startupTimeoutMs` 和工具调用超时 `toolCallTimeoutMs` 默认均为 60000，关闭超时 `closeTimeoutMs` 默认为 5000。
 
 </details>
+
+## 用 npx 启动 Web 时的常见问题
+
+### 插件正在运行，但详情页显示“无法检查更新”
+
+若详情中出现 `spawn pnpm ENOENT`，说明 Web 在查询版本时找不到 `pnpm`。`-p pnpm` 只为当次 `npx` 调用提供 pnpm。即使安装插件时已加上该选项，启动 Web 时也需要保留。更新检查失败本身不影响 MCP 服务启动。
+
+### MCP 服务启动时报 `sh: github:owner/repo: No such file or directory`
+
+如果 MCP 服务也由 `npx` 启动，内层 `npx` 可能通过 `npm_config_package` 继承外层 `npx -p` 指定的包列表。此时，[npx 会把第一个位置参数当作命令](https://docs.npmjs.com/cli/v11/commands/npm-exec/)，Shell 就会尝试执行名为 `github:owner/repo` 的文件。
+
+### 同时解决这两个问题
+
+按 `Ctrl+C` 停止 Web，再用[安装章节中的启动命令](#webnpx)重启。在 macOS 和 Linux 上，也可以在 Bash 或 Zsh 中定义以下函数，复用相同的启动参数。`env -u npm_config_package` 只清除 DSH 及其子进程继承的包列表，仍保留 `PATH` 中的 `pnpm`。
+
+```sh
+dsh() {
+  npx -y -p pnpm -p @deepseek-ai/dsh@latest \
+    env -u npm_config_package dsh "$@"
+}
+
+dsh web
+```
+
+重启后，在插件详情页重试更新检查。若之前是 MCP 启动失败，在工作区 MCP 面板重试对应服务即可。无需重新安装插件。
 
 [Apache License](LICENSE)

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const slow = process.argv[2] === 'SLOW'
@@ -10,6 +10,7 @@ const flaky = process.argv[2] === 'FLAKY'
 if (flaky && !existsSync('recovered')) process.exit(1)
 const marker = slow || flaky ? 'A' : process.argv[2]
 if (!['HOST', 'A', 'B'].includes(marker)) throw new Error('Invalid test marker')
+if (process.argv[3] === 'track') appendFileSync('.proof-pids', process.pid + '\n')
 
 serveStdio(() => {
   const server = new McpServer(

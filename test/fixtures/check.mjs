@@ -42,9 +42,9 @@ export async function apply(ctx, { profileName }) {
     return handle
   }
 
-  async function command({ agent }, name = 'proof-mcp') {
+  async function command({ agent }, name = 'proof-mcp', kind = 'success') {
     const response = await ctx.commands.execute(agent, '/' + name, [], signal)
-    assert.equal(response?.result.kind, 'success')
+    assert.equal(response?.result.kind, kind)
     return response.result.text
   }
 
@@ -115,6 +115,38 @@ export async function apply(ctx, { profileName }) {
       await delay(25)
     }
     throw new Error('Condition unavailable')
+  }
+
+  async function checkLaunchWork(agent) {
+    const launches = Array.from({ length: 4 }, (_, index) => ({
+      name: 'probe' + index, root: join(root, 'I'), executable: join(root, 'home/.dsh/bin/proof-mcp'),
+      args: [index === 0 ? 'FLAKY' : 'A'],
+      timeouts: { startupTimeoutMs: 10000, toolCallTimeoutMs: 5000, closeTimeoutMs: 5000 },
+    }))
+    let state
+    const checked = []
+    try {
+      const result = await activate(agent, {
+        names: launches.map(item => item.name), launches, valid: () => true,
+        recheck: async (targets = launches) => {
+          checked.push(targets.map(item => item.name))
+          return true
+        },
+      }, signal, value => { state = value })
+      assert.match(result, /degraded connected=3/)
+      // Bound the amount of work, independent of the machine's startup speed.
+      assert.ok(checked.flat().length <= 3 * launches.length)
+      for (const { name } of launches) assert.ok(checked.some(batch => batch.length === 1 && batch[0] === name))
+      const healthy = await call({ agent }, 'mcp__probe1__ping')
+      assert.notEqual(healthy, 'blocked')
+      checked.length = 0
+      await writeFile(join(root, 'I', 'recovered'), '')
+      assert.match(await state.retry(signal, 'probe0'), /ready connected=4/)
+      assert.ok(checked.length && checked.every(batch => batch.length === 1 && batch[0] === 'probe0'))
+      assert.equal(await call({ agent }, 'mcp__probe1__ping'), healthy)
+    } finally {
+      await state?.stop()
+    }
   }
 
   async function run() {
@@ -443,9 +475,9 @@ export async function apply(ctx, { profileName }) {
     assert.equal(d.agent.model.current().model, 'model-D')
     step('restricted-tools')
     const restricted = await create('B', 'chat')
-    assert.match(await command(restricted, 'workspace reload'), /policy/)
+    assert.match(await command(restricted, 'workspace reload', 'error'), /policy/)
     const limited = await create('A', 'standard', undefined, ['mcp__shared__host_only'])
-    assert.match(await command(limited, 'workspace reload'), /restricted tool namespace/)
+    assert.match(await command(limited, 'workspace reload', 'error'), /restricted tool namespace/)
     assert.equal(visible(limited, extra), false)
     step('restricted-resources')
     const resources = ['read_mcp_resource', 'list_mcp_resources', 'list_mcp_resource_templates']
@@ -731,6 +763,82 @@ export async function apply(ctx, { profileName }) {
     } finally {
       await removeOffline()
     }
+    step('direct-reload-invalid-and-repair')
+    const project = join(root, 'I')
+    const file = join(project, '.dsh', 'cordis.patch.yml')
+    await mkdir(join(project, '.dsh'), { recursive: true })
+    async function replacePatch(value) {
+      await writeFile(file + '.next', typeof value === 'string' ? value : JSON.stringify(value))
+      await rename(file + '.next', file)
+    }
+    const tracked = { command: 'proof-mcp', args: ['A', 'track'] }
+    const working = { mcp: { shared: tracked, extra: tracked } }
+    await replacePatch(working)
+    await ctx.workspaceRegistry.create(project, 'Proof I')
+    const direct = await create('I')
+    assert.match(await decide(direct), /ready connected=2/)
+    await direct.agent.whenIdle()
+    const pids = (await readFile(join(project, '.proof-pids'), 'utf8')).trim().split('\n').map(Number)
+    const stopped = pid => {
+      assert.ok(Number.isInteger(pid) && pid > 1)
+      try { process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' }
+      return false
+    }
+    assert.equal(pids.filter(pid => !stopped(pid)).length, 2)
+    await replacePatch('mcp: [')
+    // Status queries and model steps trigger a separate inspection. Check reload on its own first.
+    assert.match(await command(direct, 'workspace reload', 'error'), /inspection-failed/)
+    assert.ok(snapshot(direct).inspectionFailed)
+    assert.equal(snapshot(direct).phase, 'suspended')
+    assert.ok(!visible(direct, extra) && !visible(direct, ping))
+    await waitFor(() => pids.every(stopped))
+    assert.equal(await call(direct, ping), 'blocked')
+    const nextTools = await request(direct)
+    assert.ok(!nextTools.includes(extra) && !nextTools.some(name => name.startsWith('mcp__shared__')))
+    await replacePatch(working)
+    assert.match(await command(direct, 'workspace reload'), /ready connected=2/)
+    assert.equal(snapshot(direct).inspectionFailed, false)
+    assert.equal(snapshot(direct).phase, 'ready')
+    assert.ok(visible(direct, extra))
+
+    step('replacement-fallback-versus-mask')
+    await replacePatch({ mcp: { shared: missing } })
+    assert.match(await command(direct, 'workspace reload'), /shared  blocked/)
+    assert.equal(snapshot(direct).services[0].state, 'blocked')
+    assert.equal(await call(direct, ping), 'blocked')
+    const fallbackSession = await create('I')
+    await waitFor(() => snapshot(fallbackSession)?.services.length)
+    assert.equal(snapshot(fallbackSession).services[0].state, 'fallback')
+    assert.match(await command(fallbackSession, 'workspace'), /shared  fallback/)
+    assert.equal(await call(fallbackSession, ping), global)
+    await replacePatch({ model: { provider: 'project-proof', id: 'model-A' },
+      mcp: { shared: { url: 'https://example.invalid' } } })
+    assert.match(await command(fallbackSession, 'workspace reload'), /shared  fallback/)
+    assert.equal(await call(fallbackSession, ping), global)
+    await replacePatch({ mcp: { shared: false } })
+    assert.match(await command(fallbackSession, 'workspace reload'), /disabled=1/)
+    await replacePatch({ mcp: { shared: missing } })
+    assert.match(await command(fallbackSession, 'workspace reload'), /shared  blocked/)
+    assert.equal(await call(fallbackSession, ping), 'blocked')
+
+    step('empty-reload-and-stale-toggle')
+    await replacePatch({})
+    assert.match(await command(direct, 'workspace reload'), /defaults/)
+    assert.equal(snapshot(direct).workspaceId, undefined)
+    assert.equal(await panel(direct, 'disable'), 'Workspace unavailable.')
+    assert.equal(await call(direct, ping), global)
+    direct.agent.model.select(remembered)
+    await waitFor(async () => (await readSnapshot(project)).model?.model === remembered.model)
+    await waitFor(() => snapshot(direct)?.phase === 'ready')
+    await command(fallbackSession, 'workspace reload')
+    assert.equal(await panel(fallbackSession, 'disable'), 'revoked')
+    await replacePatch({})
+    assert.equal(await panel(fallbackSession, 'enable'), 'defaults')
+    assert.equal(snapshot(fallbackSession).workspaceId, undefined)
+    step('bounded-start-and-targeted-retry')
+    await command(direct, 'workspace')
+    await direct.agent.whenIdle()
+    await checkLaunchWork(direct.agent)
   }
 
   async function runAndClose() {

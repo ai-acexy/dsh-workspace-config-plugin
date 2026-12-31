@@ -16,7 +16,11 @@ test('require one exact Host rule and explicit permission for Agent tools', asyn
   const resolve = rules => resolveLaunch(root, server, rules)
   const first = await resolve([rule])
   assert.equal(first.executable, executable)
+  const shared = [first, { ...first, name: 'other' }]
+  assert.ok(unchanged(shared))
+  assert.ok(!unchanged([first, { ...first, identity: 'different' }]))
   await writeFile(executable, 'changed inert fixture')
+  assert.ok(!unchanged(shared))
   assert.notEqual((await resolve([rule])).identity, first.identity)
   for (const mismatch of [
     { root: base }, { preset: 'chat' }, { server: 'other' }, { allowAgentTools: false }, { args: [] },

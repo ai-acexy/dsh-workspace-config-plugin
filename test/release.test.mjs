@@ -7,6 +7,17 @@ import { checkFiles, checkVersion, registryState } from '../.github/scripts/rele
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
 const pkg = { version: '0.4.10', integrity: 'sha512-example' }
 
+test('the installed DSH development versions match the manifest and lockfile', () => {
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'))
+  for (const name of ['@deepseek-ai/dsh', '@deepseek-ai/dsh-llm']) {
+    const path = 'node_modules/' + name
+    const version = manifest.devDependencies[name]
+    assert.equal(lock.packages[path].version, version, name + ' lockfile mismatch')
+    assert.equal(JSON.parse(readFileSync(path + '/package.json', 'utf8')).version, version,
+      name + ' installation differs from the lockfile. Run npm ci.')
+  }
+})
+
 function metadata(latest, integrity) {
   return {
     name: manifest.name,

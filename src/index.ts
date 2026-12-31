@@ -11,7 +11,7 @@ import { realpathSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
-import { PatchError, planServers, readSnapshot, type Action, type PatchIdentity } from './config.js'
+import { PatchError, planServers, readPatchFile, readSnapshot, type Action, type PatchIdentity } from './config.js'
 import { applyingWorkspaceModel } from './model.js'
 import { saveWorkspaceModel } from './model-sync.js'
 import { activate, formatServices, type ActiveWorkspace, type ServiceStatus } from './activation.js'
@@ -19,6 +19,7 @@ import { isMcpTool } from './isolation.js'
 import { eligible, hostSnapshot } from './policy.js'
 import { registerWorkspaceRpc, type Operation, type WorkspacePreview, type WorkspaceReview } from './rpc.js'
 import { PolicyError, resolveLaunch, unchanged, type ProgramRule } from './review.js'
+import type { ApprovedLaunch } from './scoped-client.js'
 import { approvalKey, fingerprint, TrustStore, type WorkspaceOwner } from './trust.js'
 
 export const name = 'workspace-config'
@@ -55,12 +56,18 @@ interface Observation {
   review?: { key: string, prompt: WorkspaceReview }
   saveError?: string
   workspace?: string
-  task?: Promise<string>
+  task?: Promise<OperationResult>
   outcome?: string
   operation?: AbortController
   detach?: () => void
   commands?: Context['commands']
   menu?: { signature: string, dispose: () => void }
+}
+
+type OperationResult = { kind: 'success' | 'error', text: string }
+
+function failure(text: string): OperationResult {
+  return { kind: 'error', text }
 }
 
 interface WorkspaceOperation {
@@ -77,13 +84,20 @@ function summarize(actions: Iterable<Action>): string {
   return Object.entries(counts).map(([action, count]) => action + '=' + count).join(' ')
 }
 
-function describeServices(plan: ReadonlyMap<string, Action>, skipped: ReadonlySet<string>) {
+function describeServices(plan: ReadonlyMap<string, Action>, skipped: ReadonlySet<string>, masks: ReadonlySet<string>) {
   const services = new Map<string, ServiceStatus>()
   for (const [name, action] of plan) {
     if (action === 'disable' || action === 'inactive') services.set(name, { state: 'disabled' })
   }
-  for (const name of skipped) services.set(name, { state: 'blocked' })
+  for (const name of skipped) {
+    const inherited = plan.get(name) === 'replace' || plan.get(name) === 'inherit'
+    services.set(name, { state: inherited && !masks.has(name) ? 'fallback' : 'blocked' })
+  }
   return services
+}
+
+function planInspection(plan: ReadonlyMap<string, Action>, model: boolean) {
+  return inspection('plan-only', ' ' + summarize(plan.values()) + (model ? ' model=requested' : ''))
 }
 
 function inspectionError(error: unknown) {
@@ -176,7 +190,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return 'deferred'
       }
     }
-    return start(agent, entry, { action, signal, target, reviewId })
+    return (await start(agent, entry, { action, signal, target, reviewId })).text
   }
 
   if (supported) registerWorkspaceRpc(ctx, { preview, operate })
@@ -284,15 +298,21 @@ export function apply(ctx: Context, config: Config = {}): void {
     const { header } = agent.session
     if (!owner || !supported || !matchesRoot(header.cwd, owner.root) || header.origin || header.delegationDepth ||
         profile.home === join(owner.root, '.dsh') || await realpath(owner.root) !== owner.root) {
-      return 'No eligible workspace.'
+      return failure('No eligible workspace.')
     }
     await saves.get(owner.root)
-    const snapshot = await readSnapshot(owner.root)
+    const snapshot = await readSnapshot(owner.root).catch(error => {
+      throw error instanceof PatchError ? error : new PatchError('Workspace file or state unavailable')
+    })
+    if (signal.aborted || !current(agent, entry) || resolveOwner(agent)?.id !== owner.id) return failure('Workspace changed.')
     const { model } = snapshot
     const store = storeFor(owner)
     const revoked = store.read() === 'revoked'
-    if (revoked && action !== 'enable') return 'revoked'
-    if (!revoked && action === 'enable') return 'Workspace already enabled.'
+    if (revoked && action !== 'enable') {
+      entry.state = inspection('revoked')
+      return 'revoked'
+    }
+    if (!revoked && action === 'enable') return failure('Workspace already enabled.')
     const notifySiblings = () => {
       for (const [other, sibling] of live) {
         if (other === agent || resolveOwner(other)?.id !== owner.id) continue
@@ -307,11 +327,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       store.write('enabled')
       notifySiblings()
     }
-    const host = snapshot.servers.length ? ctx.mcpManager.list().filter(s => s.configured) : []
+    const host = snapshot.servers.length || snapshot.unsupported?.length
+      ? ctx.mcpManager.list().filter(s => s.configured) : []
     const plan = planServers(snapshot.servers, new Set(host.map(s => s.name)))
     const names = snapshot.servers.map(server => server.name).filter(name => plan.get(name) !== 'inactive')
     if (!model && !names.length && !snapshot.issues) {
-      if (signal.aborted || !current(agent, entry) || resolveOwner(agent)?.id !== owner.id) return 'Workspace changed.'
       if (revoked) resume()
       entry.review = undefined
       entry.once = undefined
@@ -320,9 +340,12 @@ export function apply(ctx: Context, config: Config = {}): void {
         entry.active = undefined
         entry.snapshot = undefined
       }
+      entry.state = inspection('defaults')
       return 'defaults'
     }
-    const hostUnchanged = snapshot.servers.length ? hostSnapshot(host, snapshot.servers) : undefined
+    entry.state = planInspection(plan, !!model)
+    const tracked = [...snapshot.servers, ...(snapshot.unsupported ?? []).map(name => ({ name, enabled: false as const }))]
+    const hostUnchanged = tracked.length ? hostSnapshot(host, tracked) : undefined
     // Ignore our own changing MCP definitions, but bind consent to the Host tool surface.
     const policyKey = () => fingerprint({
       version: 1, runtime: profile.runtimeVersion, bundles: profile.startedBundles,
@@ -342,10 +365,10 @@ export function apply(ctx: Context, config: Config = {}): void {
         ctx.agentPresets.composedPreset(agent.ctx) === 'standard' && policyKey() === policy &&
         (!hostUnchanged || hostUnchanged(ctx.mcpManager.list())) && snapshot.unchanged()
     }
-    if (!valid() || signal.aborted) return 'Workspace policy or ownership unavailable.'
+    if (!valid() || signal.aborted) return failure('Workspace policy or ownership unavailable.')
     const enabled = snapshot.servers.filter(server => server.enabled)
     const offline = new Set(host.filter(item => item.status.state !== 'connected').map(item => item.name))
-    const resolve = () => Promise.all(enabled.map(async (server, index) => {
+    const resolve = async (server: typeof enabled[number], index: number) => {
       try {
         if (offline.has(server.name)) throw new PolicyError('Host server unavailable')
         return await resolveLaunch(owner.root, server, config.programs, profile)
@@ -353,8 +376,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         const reason = error instanceof PolicyError ? 'blocked by Host policy: ' + error.message : 'executable unavailable'
         return { blocked: server.name, issue: 'MCP ' + (index + 1) + ' (' + server.name + ') ' + reason }
       }
-    }))
-    const results = await resolve()
+    }
+    const results = await Promise.all(enabled.map(resolve))
     const launches = results.filter(item => 'executable' in item)
     const blocked = results.filter(item => 'blocked' in item)
     const issues = [...(snapshot.issues ?? []), ...blocked.map(item => item.issue)]
@@ -366,12 +389,22 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
     const launching = new Set(launches.map(launch => launch.name))
     const permitted = (targets: string[]) => eligible(ctx, agent, targets, launching)
-    if (!entry.active && !permitted(applied)) return 'Ambiguous or restricted tool namespace. Nothing started.'
-    if (skipped.size) issues.push('Skipped servers keep previous restrictions or Host defaults')
-    const recheck = async () => valid() && (!!entry.active || permitted(applied)) &&
-      (await readSnapshot(owner.root)).revision === snapshot.revision &&
-      JSON.stringify(await resolve()) === JSON.stringify(results)
-    if (!await recheck() || signal.aborted) return 'Workspace changed. Nothing started.'
+    if (!entry.active && !permitted(applied)) return failure('Ambiguous or restricted tool namespace. Nothing started.')
+    const positions = new Map(enabled.map((server, index) => [server.name, index]))
+    // Rehash the file at every boundary. Only resolve the programs about to start
+    // between full plan checks. The synchronous guard still covers all identities.
+    const recheck = async (targets?: readonly ApprovedLaunch[]) => {
+      if (!valid() || (!entry.active && !permitted(applied)) ||
+          (await readPatchFile(owner.root))?.identity.revision !== snapshot.revision) return false
+      if (!targets) return JSON.stringify(await Promise.all(enabled.map(resolve))) === JSON.stringify(results)
+      const matches = await Promise.all(targets.map(async launch => {
+        const index = positions.get(launch.name)
+        return index !== undefined && results[index] === launch &&
+          JSON.stringify(await resolve(enabled[index]!, index)) === JSON.stringify(launch)
+      }))
+      return matches.every(Boolean)
+    }
+    if (!await recheck() || signal.aborted) return failure('Workspace changed. Nothing started.')
     if (action === 'enable' && store.read() === 'revoked') resume()
     const key = launches.length ? approvalKey(owner, profile.name, plan, launches) : undefined
     if (entry.once !== key) entry.once = undefined
@@ -379,7 +412,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (action === 'once' || action === 'always') {
       if (!key || entry.review?.key !== key || entry.review.prompt.id !== reviewId ||
           !entry.active?.valid() || store.read() === 'revoked' || !valid() || signal.aborted) {
-        return 'Workspace changed. Review again.'
+        return failure('Workspace changed. Review again.')
       }
       if (action === 'once') entry.once = key
       else {
@@ -387,14 +420,14 @@ export function apply(ctx: Context, config: Config = {}): void {
         notifySiblings()
       }
     }
-    const services = describeServices(plan, skipped)
+    const services = describeServices(plan, skipped, new Set(applied))
     // Never wait for a human inside Agent maintenance. A pending plan applies the
     // model and explicit disables, without mounting or probing a project client.
     let review: Observation['review']
     if (key && !approved(store.read())) {
       const items: WorkspaceReview['items'] = launches.map(launch => {
         services.set(launch.name, { state: 'pending' })
-        const server = enabled.find(item => item.name === launch.name)!
+        const server = enabled[positions.get(launch.name)!]!
         return {
           name: launch.name, action: plan.get(launch.name) === 'replace' ? 'replace' : 'add',
           command: server.command, executable: launch.executable, args: [...launch.args],
@@ -408,7 +441,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       try {
         if (!valid()) return false
         const stored = store.read()
-        return stored !== 'revoked' && approved(stored) === !review && launches.every(unchanged)
+        return stored !== 'revoked' && approved(stored) === !review && unchanged(launches)
       } catch {
         return false
       }
@@ -416,7 +449,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     entry.outcome = 'starting'
     refreshMenu(agent, entry)
     if (!reserved) await agent.whenIdle()
-    if (signal.aborted || !authorized()) return 'Workspace changed. Nothing started.'
+    if (signal.aborted || !authorized()) return failure('Workspace changed. Nothing started.')
     const masks = review ? applied.filter(name => !launching.has(name) || entry.active?.names.has(name)) : applied
     const result = await activate(agent, {
       names: masks, launches: review ? [] : launches, model, issues, valid: authorized, recheck,
@@ -434,10 +467,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
 
   function start(agent: Agent, entry: Observation,
-    { action = 'auto', signal, target, reserved, reviewId }: WorkspaceOperation = {}) {
-    if (entry.task) return action === 'auto' ? entry.task : Promise.resolve('Workspace busy. Retry when idle.')
+    { action = 'auto', signal, target, reserved, reviewId }: WorkspaceOperation = {}): Promise<OperationResult> {
+    if (entry.task) return action === 'auto' ? entry.task : Promise.resolve(failure('Workspace busy. Retry when idle.'))
     if (action === 'auto' && entry.active?.valid()) {
-      return Promise.resolve(entry.active.view().summary)
+      return Promise.resolve({ kind: 'success', text: entry.active.view().summary })
     }
     const operation = new AbortController()
     entry.operation = operation
@@ -449,13 +482,29 @@ export function apply(ctx: Context, config: Config = {}): void {
       ? entry.active?.retry(cancelled, target) ?? Promise.resolve('No active project MCP servers.')
       : applySettings(agent, entry, cancelled, action, reserved, reviewId)
     entry.task = task
-      .catch(error => error instanceof PatchError ? inspectionError(error).text : 'Workspace operation failed. Check status before continuing.')
-      .then(result => {
-        if (action !== 'retry' && !cancelled.aborted && current(agent, entry)) {
-          entry.outcome = result
-          if (!entry.active && result !== 'revoked') trace('inactive', entry.id)
+      .catch(async error => {
+        if (error instanceof PatchError && !cancelled.aborted && current(agent, entry)) {
+          const state = inspectionError(error)
+          entry.state = state
+          entry.review = undefined
+          // A status query may never follow a failed reload. Withdraw the old
+          // clients now, but keep their masks until a valid plan takes over.
+          try {
+            await entry.active?.suspend()
+          } catch {
+            return failure(state.text + '. MCP cleanup unconfirmed.')
+          }
+          return failure(state.text)
         }
-        return result
+        return failure('Workspace operation failed. Check status before continuing.')
+      })
+      .then(result => {
+        const outcome: OperationResult = typeof result === 'string' ? { kind: 'success', text: result } : result
+        if (action !== 'retry' && !cancelled.aborted && current(agent, entry)) {
+          entry.outcome = outcome.text
+          if (!entry.active && outcome.text !== 'revoked') trace('inactive', entry.id)
+        }
+        return outcome
       }).finally(() => {
         entry.task = undefined
         entry.operation = undefined
@@ -481,7 +530,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const latest = resolveOwner(agent)
     if (latest?.id !== owner.id || latest.environment !== owner.environment || latest.root !== owner.root) return inspection('stale')
     if (entry.active && entry.snapshot?.revision !== revision && !entry.active.valid()) await entry.active.suspend()
-    const inherited = new Set(servers.length
+    const inherited = new Set(servers.length || issues
       ? ctx.mcpManager.list().filter(server => server.configured).map(server => server.name) : [])
     const actions = planServers(servers, inherited)
     if (!model && !issues && servers.every(server => actions.get(server.name) === 'inactive')) {
@@ -495,7 +544,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (storeFor(owner).read() === 'revoked') entry.outcome = 'revoked'
       else void start(agent, entry)
     }
-    return inspection('plan-only', ' ' + summarize(actions.values()) + (model ? ' model=requested' : ''))
+    return planInspection(actions, !!model)
   }
 
   function schedule(agent: Agent) {
@@ -623,7 +672,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           await entry.preparing
           if (!current(agent, entry)) return { kind: 'error', text: 'Agent unavailable.' }
           const result = await start(agent, entry, { action, signal })
-          return { kind: 'success', text: result + serviceReport(entry) }
+          return result.kind === 'error' ? result : { kind: 'success', text: result.text + serviceReport(entry) }
         }
         if (action) return { kind: 'error', text: 'Usage: /workspace [reload]' }
       } catch {

@@ -121,6 +121,23 @@ test('the panel distinguishes blocked and suspended settings and permits a pause
   assert.notEqual(blocked.color, ready.color)
 })
 
+test('fallback to Host settings is distinct from a blocked service in every language', async () => {
+  const { language, messages, panel, set, candidates } = setup()
+  const fallback = { name: 'shared', state: 'fallback', tools: [] }
+  for (const [locale, t] of Object.entries(messages)) {
+    language(locale)
+    const view = panel('degraded', [fallback])
+    assert.ok(t.fallback && t.fallbackHint && t.fallback !== t.blocked, locale)
+    assert.equal(view.label, t.fallback, locale)
+    const row = view.body.children[0][0].children[0]
+    assert.equal(row.props.title, t.fallbackHint, locale)
+    assert.ok(JSON.stringify(row.children).includes(t.fallback), locale)
+    assert.ok(!view.retryAll)
+  }
+  set('A', [fallback])
+  assert.equal((await candidates('A')).length, 0)
+})
+
 test('workspace mentions drill into one server and recheck its exact tool before sending', async () => {
   const { source, candidates, signal, set } = setup()
   set('A', [
