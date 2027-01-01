@@ -70,13 +70,14 @@ Type `/workspace` in the message box. **Workspace settings** in the suggestions 
 
 ### Configure project MCP servers
 
-**1. Create or edit `.dsh/cordis.patch.yml` in the project root**
+**1. Configure multiple servers and their environment variables**
 
-Suppose DSH already has global `time` and `mysql` servers. This frontend project keeps the time tools, hides the database tools and uses the [Filesystem server](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md) for read-only access to source files. Replace `./src` with an existing directory and `mysql` with the name of the global server you want to disable.
+Create or edit `.dsh/cordis.patch.yml` in the project root. Put all servers under one top-level `mcp` key alongside `model`. Give each server its own `command` and optionally `args` and `env`.
+
+This example configures three servers and hides the global database server with `mysql: false`. **Keep only the entries you need.** Replace `./src` with an existing directory. Omit the entire `search` block unless your project provides `tools/search.mjs`. The `time` entry requires `uvx`.
 
 ```yaml
 mcp:
-  mysql: false
   files:
     command: npx
     args:
@@ -84,22 +85,43 @@ mcp:
       - "@modelcontextprotocol/server-filesystem"
       - "--read-only"
       - "./src"
+    env:
+      NPM_CONFIG_FETCH_RETRIES: "3"
     startupTimeoutMs: 120000
+
+  search:
+    command: node
+    args: ["tools/search.mjs"]
+    env:
+      SEARCH_ROOT: "./src"
+      LOG_LEVEL: "info"
+      MAX_RESULTS: "100"
+
+  time:
+    command: uvx
+    args:
+      - "mcp-server-time"
+      - "--local-timezone=Asia/Shanghai"
+
+  mysql: false
 ```
 
-If the file already has a `model` key, add `mcp` at the same level. If it already has an `mcp` key, merge your servers into it. Use each server name only once.
+**Each server gets its own `env` values.** All values must be strings. Quote numbers and booleans too. The plugin passes `${VAR}` literally without expanding system variables. Keep secrets out of the project file.
 
-| Configuration | Effect in this workspace |
+| Server | Effect in this workspace |
 | --- | --- |
-| Omit `time` | Inherit the global `time` server. Other unlisted global servers remain available too. |
-| Set `mysql: false` | Hide the global server and its tools without a launch approval. Remove the line and reload to inherit it again. |
-| Give `files` a launch command | Add a new server if the name is unused. If global `files` already exists, the approved project entry replaces it in full. Arguments are never merged. |
+| `files` | Start the [read-only Filesystem server](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md) with `npx`. The [npm fetch retry setting](https://docs.npmjs.com/cli/v11/using-npm/config/#fetch-retries) applies only to this launch. |
+| `search` | The local script reads `SEARCH_ROOT`, `LOG_LEVEL` and `MAX_RESULTS` from `process.env`. Use the names your script expects. |
+| `time` | Start the [Time server](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md) with `uvx` and set its local time zone to Shanghai. It needs no extra environment variables. |
+| `mysql: false` | Hide global `mysql` in this project without a launch approval. Remove the line and reload to inherit it again. |
+
+Unlisted servers keep their global settings. An approved project server replaces a global server of the same name in full. Their arguments and environment settings are never merged.
 
 **2. Reload and start servers when needed**
 
 1. Save the file and run `/workspace reload` in the current chat. Check the **Workspace MCP** list above the message box before approving the first launch.
 2. Review the directory, programs and arguments. Choose **This time** to start the listed project servers or **Not now** to defer the launch. With **Always allow**, an unchanged list starts automatically on subsequent visits.
-3. Run `/workspace` to check status. Once `files` connects, type `@files` to mention it or press `Tab` on its row to pick a tool.
+3. Run `/workspace` to check status. Once connected, type `@files`, `@search` or `@time` to mention a server, or press `Tab` on its row to pick a tool.
 
 > **Want fewer background processes?** Setting a server to `false` only controls access in this workspace. DSH still manages the global process. Move a specialized server's launch configuration out of the global settings and into the projects that need it. Approval starts the listed project servers before the first tool call.
 
@@ -115,39 +137,7 @@ Find `config.servers.<name>` in [DSH's stdio configuration](https://github.com/d
 | `env` | An optional map of strings. Keep secrets out of the project file. |
 | `startupTimeoutMs` | Defaults to 60000 milliseconds. The example allows two minutes for the first download and startup. |
 
-To use an existing npm cache, add `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }` under `files`. Use the path from `npm config get cache`.
-
-</details>
-
-<details>
-<summary>More examples · uvx, a local Node.js server and disabling a global server</summary>
-
-**Convert time zones with uvx**
-
-If you have `uvx` installed, this starts the [Time server](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md) with Shanghai as its local time zone.
-
-```yaml
-mcp:
-  time:
-    command: uvx
-    args: ["mcp-server-time", "--local-timezone=Asia/Shanghai"]
-```
-
-**Run a local Node.js server and disable a global server**
-
-This example assumes your project has a stdio MCP server at `tools/search.mjs` that reads `SEARCH_ROOT`. Use your own entry file and environment variable names.
-
-```yaml
-mcp:
-  search:
-    command: node
-    args: ["tools/search.mjs"]
-    env:
-      SEARCH_ROOT: "./src"
-  reports: false
-```
-
-This adds or replaces `search` in the project. Setting `reports: false` disables `reports` only here. Remove that line to inherit it again.
+To reuse an npm cache, add `NPM_CONFIG_CACHE` alongside `NPM_CONFIG_FETCH_RETRIES` in the existing `files.env` mapping. Set it to the path from `npm config get cache`.
 
 </details>
 

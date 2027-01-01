@@ -4,11 +4,12 @@ Use database tools in the backend project and read source files in the frontend 
 
 ## Configure workspace MCP servers
 
-Add the following to `.dsh/cordis.patch.yml` in the project root. Merge the entries under any existing `mcp` key. Replace `./src` with an existing directory.
+Put all servers under a single `mcp` key in `.dsh/cordis.patch.yml` in the project root. Set `env` separately for each server.
+
+Replace `./src` with an existing directory. The `search` entry requires your own `tools/search.mjs` script, and `time` requires `uvx`. Omit any server whose prerequisites are missing.
 
 ```yaml
 mcp:
-  mysql: false
   files:
     command: npx
     args:
@@ -16,11 +17,31 @@ mcp:
       - "@modelcontextprotocol/server-filesystem"
       - "--read-only"
       - "./src"
+    env:
+      NPM_CONFIG_FETCH_RETRIES: "3"
     startupTimeoutMs: 120000
+
+  search:
+    command: node
+    args: ["tools/search.mjs"]
+    env:
+      SEARCH_ROOT: "./src"
+      LOG_LEVEL: "info"
+      MAX_RESULTS: "100"
+
+  time:
+    command: uvx
+    args:
+      - "mcp-server-time"
+      - "--local-timezone=Asia/Shanghai"
+
+  mysql: false
 ```
 
-- `mysql: false` hides the global server with that name in this project. Unlisted global servers remain available.
-- `files` uses `npx` to fetch the package on demand for read-only access to source files. Once approved, it replaces any global server with the same name in this workspace.
+- `files` starts a read-only file server with `npx`. Only this launch uses the `NPM_CONFIG_FETCH_RETRIES` setting for npm downloads.
+- `search` can read its own `SEARCH_ROOT`, `LOG_LEVEL` and `MAX_RESULTS`. All `env` values must be strings. The plugin passes `${VAR}` literally. Keep secrets out of the project file.
+- `time` uses the Shanghai time zone. Once approved, each project server replaces any global server of the same name in full.
+- `mysql: false` hides the global `mysql` server in this project. Other unlisted servers remain available.
 
 Save and run `/workspace reload` in chat. Open **Workspace MCP** to review the directory, programs and arguments. Choose **This time** to start the listed servers or **Not now** to defer approval. Only approve programs you trust. They run with DSH's permissions.
 
@@ -30,7 +51,7 @@ Click a connected server to mention it in your draft. Click its tool count to pi
 
 ![Both tools under search expanded](workspace-tools-en.jpg)
 
-Type `@files` for the example above. If you have the `search` server shown here, type `@search`, highlight it and press `Tab`. Selecting a tool inserts a reference. The model decides whether to call it.
+You can also type `@search`, highlight the server and press `Tab`. Selecting a tool inserts a reference. The model decides whether to call it.
 
 ![Choosing search_code or find_references from the keyboard menu](workspace-mention-en.jpg)
 

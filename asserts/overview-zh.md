@@ -4,11 +4,12 @@
 
 ## 配置工作区 MCP
 
-在项目根目录创建或编辑 `.dsh/cordis.patch.yml`。已有 `mcp` 时，将下面两项合并到它下面。将 `./src` 换成实际目录。
+在项目根目录的 `.dsh/cordis.patch.yml` 中，把多个服务放在同一个 `mcp` 下。每个服务可以单独设置 `env`。
+
+将 `./src` 换成已有目录。`search` 需要项目自带的 `tools/search.mjs`，`time` 需要 `uvx`。缺少对应程序时，移除该服务的整个配置块。
 
 ```yaml
 mcp:
-  mysql: false
   files:
     command: npx
     args:
@@ -16,11 +17,31 @@ mcp:
       - "@modelcontextprotocol/server-filesystem"
       - "--read-only"
       - "./src"
+    env:
+      NPM_CONFIG_FETCH_RETRIES: "3"
     startupTimeoutMs: 120000
+
+  search:
+    command: node
+    args: ["tools/search.mjs"]
+    env:
+      SEARCH_ROOT: "./src"
+      LOG_LEVEL: "info"
+      MAX_RESULTS: "100"
+
+  time:
+    command: uvx
+    args:
+      - "mcp-server-time"
+      - "--local-timezone=Asia/Shanghai"
+
+  mysql: false
 ```
 
-- `mysql: false` 在本项目屏蔽同名全局服务。未列出的全局服务继续继承。
-- `files` 通过 `npx` 按需获取服务包，只读访问源码目录。若有同名全局服务，授权后会用这份配置替换它。
+- `files` 通过 `npx` 启动只读文件服务。`NPM_CONFIG_FETCH_RETRIES` 只用于这次启动的 npm 下载。
+- `search` 可读取自己的 `SEARCH_ROOT`、`LOG_LEVEL` 和 `MAX_RESULTS`。所有 `env` 值都要写成字符串。插件不展开 `${VAR}`，请勿在项目文件中保存密钥。
+- `time` 使用上海时区。以上服务若与全局服务同名，授权启动后会整项替换。
+- `mysql: false` 仅在本项目屏蔽全局 `mysql`。未列出的服务继续继承。
 
 保存后在对话中执行 `/workspace reload`。展开 **工作区 MCP**，核对目录、程序和参数。选择 **仅本次** 启动清单里的项目服务，或点 **暂不加载**，需要时再授权。只批准可信程序，它们拥有 DSH 的本机权限。
 
@@ -30,7 +51,7 @@ mcp:
 
 ![展开 search 的两个工具](workspace-tools-zh.jpg)
 
-上例连接后可输入 `@files`。如果配置了截图中的 `search`，输入 `@search`，选中该服务后按 `Tab`。选择工具会插入引用，是否调用由模型决定。
+也可以输入 `@search`，选中该服务后按 `Tab`。选择工具会插入引用，是否调用由模型决定。
 
 ![通过键盘选择 search_code 或 find_references](workspace-mention-zh.jpg)
 

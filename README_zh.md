@@ -70,13 +70,14 @@
 
 ### 配置项目 MCP
 
-**1. 在项目根目录创建或编辑 `.dsh/cordis.patch.yml`**
+**1. 在同一个 `mcp` 下配置多个服务和环境变量**
 
-假设全局已有 `time` 和 `mysql`。前端项目需要保留时间工具、屏蔽数据库工具，再用 [Filesystem 服务](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md)只读访问源码。请把 `./src` 换成项目中已有的目录，`mysql` 换成要禁用的全局服务名。
+在项目根目录创建或编辑 `.dsh/cordis.patch.yml`。所有服务共用一个顶层 `mcp`，与 `model` 同级。每个服务单独填写 `command`，按需添加 `args` 和 `env`。
+
+下面配置了三个服务，另用 `mysql: false` 屏蔽全局数据库服务。**只保留需要的条目**，将 `./src` 换成实际目录。项目没有 `tools/search.mjs` 时，删去 `search` 块。本机没有 `uvx` 时，删去 `time` 块。
 
 ```yaml
 mcp:
-  mysql: false
   files:
     command: npx
     args:
@@ -84,22 +85,43 @@ mcp:
       - "@modelcontextprotocol/server-filesystem"
       - "--read-only"
       - "./src"
+    env:
+      NPM_CONFIG_FETCH_RETRIES: "3"
     startupTimeoutMs: 120000
+
+  search:
+    command: node
+    args: ["tools/search.mjs"]
+    env:
+      SEARCH_ROOT: "./src"
+      LOG_LEVEL: "info"
+      MAX_RESULTS: "100"
+
+  time:
+    command: uvx
+    args:
+      - "mcp-server-time"
+      - "--local-timezone=Asia/Shanghai"
+
+  mysql: false
 ```
 
-已有 `model` 配置时，在同级添加 `mcp`。已有 `mcp` 时，将服务合并到它下面，每个服务名只写一次。
+**每个服务独立接收自己的 `env`。** 所有值都必须是字符串，数字和布尔值也要加引号。插件按原样传递 `${VAR}`，不会替换成系统变量的值。请勿把密钥写入项目文件。
 
-| 配置 | 在当前工作区的效果 |
+| 服务 | 在当前工作区的效果 |
 | --- | --- |
-| 省略 `time` | 继承全局 `time`。未列出的其他全局服务也继续生效。 |
-| `mysql: false` | 屏蔽同名全局服务及其工具，无需授权。删除这一行并重载即可恢复继承。 |
-| `files` 下填写启动命令 | 全局没有同名服务时新增。若已有 `files`，授权启动后整项替换，参数不会与全局配置合并。 |
+| `files` | 用 `npx` 启动[只读文件服务](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md)。只有它的启动进程使用这里设置的 [npm 下载重试次数](https://docs.npmjs.com/cli/v11/using-npm/config/#fetch-retries)。 |
+| `search` | 本地脚本通过 `process.env` 读取 `SEARCH_ROOT`、`LOG_LEVEL` 和 `MAX_RESULTS`。变量名由脚本决定。 |
+| `time` | 用 `uvx` 启动[时区转换服务](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md)，本地时区设为上海。无需额外注入变量。 |
+| `mysql: false` | 仅在本项目屏蔽全局 `mysql`，无需授权。删除该行并重载即可恢复继承。 |
+
+未列出的服务沿用全局设置。项目服务与全局服务同名时，授权启动后整项替换，参数和环境变量不会合并。
 
 **2. 重载并按需启动**
 
 1. 保存文件，在当前对话执行 `/workspace reload`。首次授权前，检查输入框上方的 **工作区 MCP** 清单。
 2. 核对目录、程序和参数。选择 **仅本次** 启动清单中的项目服务，或选 **暂不加载**，需要时再授权。已选 **始终允许** 且清单未变时，后续会自动启动。
-3. 执行 `/workspace` 查看状态。`files` 连接成功后，输入 `@files` 引用服务，或在服务行按 `Tab` 选择工具。
+3. 执行 `/workspace` 查看状态。连接成功后，输入 `@files`、`@search` 或 `@time` 引用相应服务，或在服务行按 `Tab` 选择工具。
 
 > **想减少后台进程？** `false` 只控制本工作区对全局服务的访问，全局进程仍由 DSH 管理。若某个服务只在个别项目使用，可将它的启动配置从全局移到这些项目里。清单一经授权，项目服务就会启动，无需先调用工具。
 
@@ -115,39 +137,7 @@ mcp:
 | `env` | 可选的字符串键值对。请勿在项目文件中保存密钥。 |
 | `startupTimeoutMs` | 启动超时，默认 60000 毫秒。示例给首次下载和启动预留两分钟。 |
 
-要复用 npm 缓存，可在 `files` 下添加 `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }`，路径换成 `npm config get cache` 的输出。
-
-</details>
-
-<details>
-<summary>更多示例 · uvx 时区转换、本地 Node.js 服务和禁用全局服务</summary>
-
-**用 uvx 转换时区**
-
-本机已安装 `uvx` 时，可启动 [Time 服务](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md)，将本地时区设为上海。
-
-```yaml
-mcp:
-  time:
-    command: uvx
-    args: ["mcp-server-time", "--local-timezone=Asia/Shanghai"]
-```
-
-**运行项目内的 Node.js 服务，禁用一个全局服务**
-
-假设项目已有一个通过 `SEARCH_ROOT` 指定搜索目录的 stdio MCP 服务 `tools/search.mjs`。请按实际服务替换入口文件和环境变量名。
-
-```yaml
-mcp:
-  search:
-    command: node
-    args: ["tools/search.mjs"]
-    env:
-      SEARCH_ROOT: "./src"
-  reports: false
-```
-
-这里的 `search` 在本项目中生效。`reports: false` 只在本项目禁用 `reports`，删除该行即可恢复继承。
+要指定 npm 缓存，在现有 `files.env` 下与 `NPM_CONFIG_FETCH_RETRIES` 同级添加 `NPM_CONFIG_CACHE`，值填 `npm config get cache` 输出的路径。
 
 </details>
 
