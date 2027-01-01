@@ -137,7 +137,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   }
 
   const language = locale?.startsWith('zh') ? 'zh-CN' : Object.hasOwn(copy, locale) ? locale : 'en'
-  const hug = $('.hug'), gilt = $('.gilt')
+  const hug = $('.hug'), gilt = $('.gilt'), backdrop = $('.backdrop')
   const pathArea = $('#area'), stage = $('.stage')
   const trigger=$('button.mark'), stamp=$('span.mark'), greeting=$('#greeting')
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
@@ -1195,6 +1195,10 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     if ((root.activeElement===trigger && !allowed || root.activeElement===switcher && !animated) && summary.isConnected)
       summary.focus({preventScroll:true})
     line.toggleAttribute('data-skin',active)
+    // The sticky composer scrolls over replies. Reserve the 24px switch and its focus ring
+    // inside the dock. The picker already leaves 8px and standalone previews own their spacing.
+    line.style.marginTop = active && hero !== undefined ? (hero ? '18px' : '28px') : oldMargin
+    backdrop.hidden = !active || hero !== false
     stage.hidden = !active
     visible(gilt,active)
     visible(rim,active)
@@ -1263,14 +1267,12 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     if (root.activeElement && summary.isConnected) summary.focus({ preventScroll: true })
     line.style.position = oldPosition
     line.removeAttribute('data-skin')
-    if (hero) line.style.marginTop = oldMargin
+    line.style.marginTop = oldMargin
     root.replaceChildren()
   }
 
   try {
     line.style.position = 'relative'
-    // The empty-session picker only leaves 8px above the dock.
-    if (hero) line.style.marginTop = '18px'
     line.setAttribute('data-skin','')
     trigger.onclick = launch
     switcher.onclick = toggle

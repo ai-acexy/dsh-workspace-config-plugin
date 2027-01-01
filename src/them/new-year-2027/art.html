@@ -8,6 +8,10 @@
   * { box-sizing:border-box }
   [hidden] { display:none !important }
   svg { display:block; overflow:visible }
+  .backdrop {
+    position:absolute; z-index:-2; inset:-36px 0 0;
+    background:linear-gradient(transparent, var(--dsw-alias-bg-base, Canvas) 10px)
+  }
   .gilt {
     position:absolute; z-index:-1;
     filter:drop-shadow(0 1.6px 1.45px rgba(163,63,21,.13))
@@ -235,6 +239,7 @@
     </linearGradient>
   </defs>
 </svg>
+<div class="backdrop" aria-hidden="true" hidden></div>
 <svg class="gilt" aria-hidden="true">
   <use href="#speech" stroke="url(#lacquer)" stroke-width="2.42" stroke-linejoin="round" fill="url(#enamel)" paint-order="stroke fill"/>
   <use href="#speech" stroke="url(#piping)" stroke-width="1.25" stroke-linejoin="round" fill="none" clip-path="url(#inside)"/>
