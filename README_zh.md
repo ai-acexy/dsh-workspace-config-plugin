@@ -21,14 +21,14 @@
 </p>
 
 <p align="center">
-  <img src="asserts/workspace-mcp-zh.jpg" width="750" alt="工作区 MCP 的 files、search、time 均已连接，草稿中用 @search 查找上传大小限制">
+  <img src="assets/overview/workspace-mcp-zh.jpg" width="750" alt="工作区 MCP 的 files、search、time 均已连接，草稿中用 @search 查找上传大小限制">
   <br>
   <sub>DSH Web 默认主题实拍 · 点击服务名，把 @search 插入草稿。图中使用示例服务。</sub>
 </p>
 
 | 点击工具数量，选择具体工具 | 单独重试失败的服务 · 深色模式 |
 | :---: | :---: |
-| ![展开 search 的两个工具 search_code 和 find_references](asserts/workspace-tools-zh.jpg) | ![超时和启动失败的服务旁有重试按钮，其他服务保持连接](asserts/workspace-retry-zh.jpg) |
+| ![展开 search 的两个工具 search_code 和 find_references](assets/overview/workspace-tools-zh.jpg) | ![超时和启动失败的服务旁有重试按钮，其他服务保持连接](assets/overview/workspace-retry-zh.jpg) |
 
 ## 解决什么问题
 
@@ -168,7 +168,7 @@ mcp:
 
 展开输入框上方的 **工作区 MCP**，点击已连接的服务名即可引用服务，点击工具数量可选择具体工具。以截图中的 `search` 服务为例，输入 `@search`，在服务行按 `Tab` 选择工具。引用会插入草稿，是否调用由模型决定。
 
-![输入 @search 并按 Tab，选择 search_code 或 find_references](asserts/workspace-mention-zh.jpg)
+![输入 @search 并按 Tab，选择 search_code 或 find_references](assets/overview/workspace-mention-zh.jpg)
 
 | 操作 | 作用范围 |
 | --- | --- |

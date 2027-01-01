@@ -92,6 +92,15 @@ export function createScenes() {
     return shadow+group(shoes+tail+torso+face+arm(1)+arm(-1),x,96-bounce*scale,0,dir*scale,scale)
   }
 
+  // The scenery shares the performers' entrance, arrival, departure and exit cues.
+  const runs={
+    crackers:[[.03,1.38,3.58,5.08],[.28,1.68,3.76,5.24]],
+    supper:[[0,1.21,4.16,5.68]],
+    wish:[[-.07,1.48,4.26,5.74]],
+    sky:[[0,1.28,4.01,5.32],[.29,1.45,4.01,5.61]],
+    packets:[[0,1.6,3.86,5.35]],
+  }
+
   // The final few steps ease into a stop. Ground distance controls the run cycle.
   function travel(t,w,spot,start,arrive,leave,end) {
     const u=clamp((t-start)/(arrive-start)), v=clamp((t-leave)/(end-leave))
@@ -141,8 +150,8 @@ export function createScenes() {
       art+=rep(16,i=>{const k=clamp((t-1.52-(i%6)*.18)*1.95);return group(rect(-2,-1,6,2.4,.4,i%3?'#f64629':gold),rack+sin(31*i)*45*k,44+50*k,38*i+128*k,1,1,k*open)})
     }
     const play=t>1.44&&t<3.48
-    art+=actor(t,w,mid+9,.03,1.38,3.58,5.08,{pose:play?'ears':'point',wave:sin(t*9),grin:play,tilt:boom*8,jump:boom*5})
-    art+=actor(t,w,mid+96,.28,1.68,3.76,5.24,{girl:true,scale:.89,pose:play?'ears':'cheer',grin:play,tilt:-6*boom,jump:boom*8})
+    art+=actor(t,w,mid+9,...runs.crackers[0],{pose:play?'ears':'point',wave:sin(t*9),grin:play,tilt:boom*8,jump:boom*5})
+    art+=actor(t,w,mid+96,...runs.crackers[1],{girl:true,scale:.89,pose:play?'ears':'cheer',grin:play,tilt:-6*boom,jump:boom*8})
     return art
   }
 
@@ -171,7 +180,7 @@ export function createScenes() {
       })
     }
     const cx=mid+47
-    art+=actor(t,w,cx,0,1.21,4.16,5.68,{girl:true,pose:'eat',grin:mood,chew:chew*(.65+.5*sin(24*t)),nod:2+3*chew*sin(15*t)+bite*3,tilt:7+5*lift})
+    art+=actor(t,w,cx,...runs.supper[0],{girl:true,pose:'eat',grin:mood,chew:chew*(.65+.5*sin(24*t)),nod:2+3*chew*sin(15*t)+bite*3,tilt:7+5*lift})
     if(hold) {
       const prop=band(t,1.07,4.14,.31)
       const dx=lerp(m-1,cx-5,lift),dy=lerp(43,52,lift)-24*sin(PI*lift)
@@ -194,7 +203,8 @@ export function createScenes() {
     const offset=wide?72+unroll*109:58+unroll*116
     const bow=wide?pulse(t,1.97,.7)+pulse(t,3.15,.61):pulse(t,1.73,.61)+pulse(t,3.29,.59)
     // On wide rows the children enter from opposite sides to open the scroll.
-    const enter=ease((t+.07)/1.55), leave=ease((t-4.26)/1.48)
+    const [start,arrive,depart,end]=runs.wish[0]
+    const enter=ease((t-start)/(arrive-start)), leave=ease((t-depart)/(end-depart))
     let art=wide?twin(s=>{
       const distance=lerp(mid+42,offset,enter-leave)
       const run=clamp((1-enter+leave)*7)
@@ -260,7 +270,7 @@ export function createScenes() {
       +firework(t-2.55,mid,mid-73,47,27,'#00a491','#ef3042',13)
       +firework(t-2.68,mid,mid+69,37,34,'#fb5c2c','#fdbb14',15)
     const active=t>1.28&&t<4
-    return art+twin(s=>actor(t,w,mid+142*s,s>0?.29:0,s>0?1.45:1.28,4.01,s>0?5.61:5.32,
+    return art+twin(s=>actor(t,w,mid+142*s,...runs.sky[s>0?1:0],
       {girl:s>0,dir:active?s:1,tilt:active?9*s:0,look:active&&jump<.16,grin:jump>.4,
         pose:s>0?'cheer':'point',wave:sin(t*13),jump:jump*(s<0?5:7)}))
   }
@@ -283,7 +293,7 @@ export function createScenes() {
     const lead=lerp(w+56,-82,clamp((t-.44)/3.26)) + min(100,w*.18)
     const slack=clamp((lead-stop+29)/58)
     const chase=lead>stop+29 ? lead : stop+29*slack*slack
-    const race=travel(t,w,center,0,1.6,3.86,5.35)
+    const race=travel(t,w,center,...runs.packets[0])
     if (t<2.72) {
       race.x=chase+85
       race.step=-race.x/87
@@ -316,31 +326,30 @@ export function createScenes() {
 
   const use=(id,x,y,z=1,color='#ff9747',a=0)=>`<use href="#${id}" color="${color}" transform="translate(${x} ${y}) rotate(${a}) scale(${z})"/>`
   const wrap=(html,x=0,y=0,o=1,angle=0,z=1)=>!o?'':`<g transform="translate(${x} ${y}) rotate(${angle}) scale(${z})" opacity="${o}">${html}</g>`
-  const glint=(x,y,z,c='#f3a524')=>use('shine',x,y,z,c).replace('color=','fill=')
+  const glint=(x,y,z,c='var(--glint)')=>use('shine',x,y,z,c).replace('color=','fill=')
   const wave=(path,color,width=.75)=>`<path d="${path}" stroke="${color}" fill="none" stroke-width="${width}" stroke-linecap="round" />`
-  const lights=(on,t,side)=>{
+  const lights=(on,t,side,enter,exit)=>{
     const s=side, run=t*3+s*.69
 
-    const gold='#e09b3c', honey='#f3b949', deep='#ec5728', scarlet='#e42e24'
+    const cloud='var(--cloud)', wind='var(--wind)', plum='var(--plum)'
     const arc=wave('M8 14 Q26 8 51 14 T99 14 Q129 5 154 12 T185 12','url(#wind)',.82)
       +wave('M16 15 Q32 10 50 16 T91 17 M128 9 Q142 8 162 16','url(#wind)',.55)
-    const quiet=arc+use('cloud',25,11,.57,gold)+use('plum',15,15,.34,'#ed6732',14)+use('plum',97,14,.47,deep,29)
-      +glint(59,11,2.4)+glint(115,8,2.3,honey)+use('cloud',135,12,.63,gold)+glint(173,10,1.95)+glint(181,15,1.05)
+    const quiet=arc+use('cloud',25,11,.57,cloud)+use('plum',15,15,.34,plum,14)+use('plum',97,14,.47,plum,29)
+      +glint(59,11,2.4)+glint(115,8,2.3,wind)+use('cloud',135,12,.63,cloud)+glint(173,10,1.95)+glint(181,15,1.05)
     const lamp=(x,y,z,off,angle)=>wrap(use('silk-lamp',0,0)+use('fringe',0,13.5,1,gold,5*Math.sin(run-.5+off)),x,y,1,Math.sin(run+off)*angle,z)
-    const bloom=band(t,.65,5.01,.52)
-    const bright=band(t,.94,4.72,.55)
-    let layer=wrap(quiet,0,0,.63-.43*bloom)
-    if(on) {
+    const presence=enter*(1-exit)
+    let layer=wrap(quiet,0,0,(on ? .36 : .63)*enter*(1-.9*exit))
+    if(on && presence) {
       const shiver=Math.sin(4*t+.6*s)
       const birdX=125+9*Math.sin(2.9*t+1.07*s)
       const birdY=12+2.2*shiver
-      layer+=wrap(wave('M26 7Q50 1 68 4T106 4','#eba233',.64)
-               +use('plum',27,7,.39,deep,15)+use('plum',107,4,.28,scarlet,4)
-               +use('cloud',34,14,.45,honey)+lamp(68,4,.98,0,6.2)+lamp(84,5,.73,.54,7.5)
-               +glint(51,10,3.3+shiver)+glint(92,17,2.65+shiver)+glint(21,18,1.6),0,0,bloom)
-      layer+=wrap(use('cloud',141,13,.72,gold)+use('plum',177,8,.46,scarlet,4)+glint(158,6,2.1)+glint(184,14,2+shiver,honey)
-        +glint(133,21,2.1-.8*shiver,deep)+glint(103,11,2.9+shiver)
-        +wrap(fly(t+side,birdX*4,birdY*4,.84,-8+6*shiver),0,0,1,0,.25),0,0,bright)
+      layer+=wrap(wave('M26 7Q50 1 68 4T106 4',wind,.64)
+               +use('plum',27,7,.39,plum,15)+use('plum',107,4,.28,plum,4)
+               +use('cloud',34,14,.45,wind)+lamp(68,4,.98,0,6.2)+lamp(84,5,.73,.54,7.5)
+               +glint(51,10,3.3+shiver)+glint(92,17,2.65+shiver)+glint(21,18,1.6),0,0,presence)
+      layer+=wrap(use('cloud',141,13,.72,cloud)+use('plum',177,8,.46,plum,4)+glint(158,6,2.1)+glint(184,14,2+shiver,wind)
+        +glint(133,21,2.1-.8*shiver,plum)+glint(103,11,2.9+shiver)
+        +wrap(fly(t+side,birdX*4,birdY*4,.84,-8+6*shiver),0,0,1,0,.25),0,0,presence)
     }
     return layer
   }
@@ -354,11 +363,17 @@ export function createScenes() {
     if(wide) {
       const scale=min(1,(width/2-60)/185)
       const active=!!kind&&kind!=='packets'
-      const at=kind==='wish'?t:min(t,5.04)
-      art=`<g transform="scale(${scale} 1)">${lights(active,at,-1)}</g>`
-        +`<g transform="translate(${width} 0) scale(${-scale} 1)">${lights(active,at,1)}</g>`
+      let enter=1, exit=0
+      if(kind) {
+        const [start,arrive]=runs[kind][0]
+        const [,,depart,end]=runs[kind].at(-1)
+        enter=ease((t-max(0,start))/(arrive-max(0,start)))
+        exit=ease((t-depart)/(end-depart))
+      }
+      art=`<g transform="scale(${scale} 1)">${lights(active,t,-1,enter,exit)}</g>`
+        +`<g transform="translate(${width} 0) scale(${-scale} 1)">${lights(active,t,1,enter,exit)}</g>`
     }
-    if(kind) {
+    if(kind && ms<duration[kind]) {
       const scene=scenes[kind](t,width*4,message,wide)
       art+=`<g transform="scale(.25)" stroke-linecap="round" stroke-linejoin="round">${scene}</g>`
     }

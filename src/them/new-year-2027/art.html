@@ -28,11 +28,33 @@
   .goat-switch:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--accent)); outline-offset:1px }
   @media (prefers-reduced-motion:no-preference) {
     .goat-switch .lit { transition:opacity .16s ease-in-out }
+    #vignette[data-fading] { animation:recede .35s ease-out forwards }
   }
+  @keyframes recede { to { opacity:0 } }
   .rim { position:absolute; pointer-events:none }
   .hug { position:absolute; width:35.1px; height:27px }
   .stage { position:absolute; top:50%; transform:translateY(-50%); height:26px; display:flex; align-items:center; justify-content:end }
-  #scene { position: absolute; inset: 0; height: 26px; width: 100%; overflow: hidden; pointer-events: none }
+  #scene {
+    position:absolute; inset:0; height:26px; width:100%; overflow:hidden; pointer-events:none;
+    --cloud:light-dark(#d78b25,#ffd07a); --wind:light-dark(#eea53e,#ffc365);
+    --plum:light-dark(#ec5728,#ff815f); --glint:light-dark(#efa426,#ffdc88)
+  }
+  #scene[data-palette=jade] {
+    --cloud:light-dark(#138a83,#73e1c8); --wind:light-dark(#47b6a3,#59c7bb);
+    --plum:light-dark(#e55268,#ff8596); --glint:light-dark(#ce921c,#ffe195)
+  }
+  #scene[data-palette=rose] {
+    --cloud:light-dark(#c03b68,#ff8fa2); --wind:light-dark(#ee7890,#f9a0a0);
+    --plum:light-dark(#cb431e,#ffbc72); --glint:light-dark(#e89826,#ffd588)
+  }
+  #scene[data-palette=iris] {
+    --cloud:light-dark(#8054bd,#c5a4ff); --wind:light-dark(#a48ce4,#aa94f5);
+    --plum:light-dark(#dc498f,#ff91bd); --glint:light-dark(#c98830,#ffdc97)
+  }
+  #scene[data-palette=blue] {
+    --cloud:light-dark(#2776bd,#81c8ff); --wind:light-dark(#52aacd,#68cfe2);
+    --plum:light-dark(#ee6c19,#ffa665); --glint:light-dark(#288fa4,#92e9eb)
+  }
   .mark {
     position:relative; display:grid; place-items:center; flex:none; width:40px; height:26px;
     padding:0; border:0; border-radius:50%; color:var(--seal-ink);
@@ -149,8 +171,6 @@
       <path d="M0 5H10C9-1 16-4 20-2Q25-11 32-5Q37 2 31 4Q24 6 26 0Q27-3 30 0M8 9H36M31 5H43M34 0Q40-3 42 1H49"/>
     </g>
     <g id="spark-lamb">
-      <g id="spark-year" opacity="0"/>
-      <g id="spark-face">
         <g transform="scale(.66)" stroke="#783624" stroke-width="1.03" stroke-linejoin="round" stroke-linecap="round">
           <g id="spark-ear">
             <path d="M9-2.8C15.3-3 18.7 3.8 15.1 6.1Q11.5 7.9 9.1 2.6Z" fill="#fff0d3"/>
@@ -185,7 +205,6 @@
             <use href="#plum" transform="translate(0 .35) scale(.42)" color="#fff7dd" stroke="#9c2720" stroke-width="1.2"/>
           </g>
         </g>
-      </g>
     </g>
     <linearGradient id="enamel" x1="0" y1=".23" x2="1" y2=".61">
       <stop style="stop-color:light-dark(#ffe2d1,#682923)"/><stop offset=".24" style="stop-color:light-dark(#fff1df,#48221e)"/>
@@ -233,9 +252,6 @@
     <clipPath id="inside"><use href="#speech"/></clipPath>
     <linearGradient id="packet-paint" x1="0" y1="0" x2=".76" y2=".96">
       <stop stop-color="#ff7751"/><stop offset=".43" stop-color="#fd3f28"/><stop offset="1" stop-color="#c91e12"/>
-    </linearGradient>
-    <linearGradient id="wind" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#df8f17" stop-opacity="0"/><stop offset=".19" stop-color="#eda93c"/><stop offset=".65" stop-color="#f2af4b"/><stop offset="1" stop-color="#eaa22e" stop-opacity="0"/>
     </linearGradient>
   </defs>
 </svg>
@@ -328,6 +344,10 @@
 <svg class="hug" aria-hidden="true" viewBox="-65 -47 130 100"><use href="#cuddle"/></svg>
   <div class="stage">
     <svg id="scene" aria-hidden="true"><defs><clipPath id="bounds"><rect id="area" height="26"/></clipPath></defs>
+      <linearGradient id="wind" x1="0" y1="0" x2="1" y2="0">
+        <stop stop-color="var(--wind)" stop-opacity="0"/><stop offset=".19" stop-color="var(--wind)"/>
+        <stop offset=".65" stop-color="var(--cloud)"/><stop offset="1" stop-color="var(--cloud)" stop-opacity="0"/>
+      </linearGradient>
       <defs id="scene-palette"></defs>
       <g id="vignette" clip-path="url(#bounds)"></g>
       <g id="art" opacity="0" clip-path="url(#bounds)">

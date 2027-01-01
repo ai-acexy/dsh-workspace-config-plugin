@@ -297,6 +297,7 @@ window.__ModuleLoader__.load({
           maxWidth: 'var(--dsh-composer-card-max-width, 720px)', overflowWrap: 'anywhere',
         }
         const retryable = new Set(['failed', 'timeout', 'disconnected'])
+        const reviewChoices = ['later', 'once', 'always']
         const warning = 'var(--dsw-alias-state-warn-primary, #e79816)'
         const danger = 'var(--dsw-alias-state-error-primary, #dc4242)'
         const tones = {
@@ -351,18 +352,18 @@ window.__ModuleLoader__.load({
           .dsh-workspace-mcp .summary[aria-expanded=true] {
             border-color: color-mix(in srgb, var(--ink) 18%, transparent);
           }
-          .dsh-workspace-mcp .line:not([data-skin]) .summary[data-ready] {
+          .dsh-workspace-mcp > .line:not([data-skin]) > :is(button.summary, .settings) {
             position: relative; border-color: transparent;
           }
-          .dsh-workspace-mcp .line:not([data-skin]) .summary[data-ready]::before {
+          .dsh-workspace-mcp > .line:not([data-skin]) > :is(button.summary, .settings)::before {
             content: ''; position: absolute; inset: -1px; padding: 1px;
-            pointer-events: none; border-radius: inherit;
+            pointer-events: none; border-radius: inherit; corner-shape: inherit;
             background: linear-gradient(95deg,var(--edge) 56%,light-dark(#e4c78f,#89734e) 78%,light-dark(#eca336,#cd923b));
             mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
             mask-composite: exclude;
           }
           .dsh-workspace-mcp .line[data-skin] { isolation: isolate; width: 100%; }
-          .dsh-workspace-mcp .line[data-skin] button.summary {
+          .dsh-workspace-mcp .line[data-skin] :is(button.summary, .settings) {
             --muted: light-dark(#89501d,#ffd890);
             color: light-dark(#62331f,#fff3d3);
             background: transparent; border-color: transparent; box-shadow: none;
@@ -409,7 +410,8 @@ window.__ModuleLoader__.load({
           .dsh-workspace-mcp .choices .once { font-weight: 600; }
           .dsh-workspace-mcp .line { display: flex; gap: 7px; align-items: center; }
           .dsh-workspace-mcp .toolbar { width: fit-content; min-width: min(100%, var(--panel-width)); max-width: 100%; }
-          .dsh-workspace-mcp .toolbar .disable { margin-inline-start: auto; }
+          .dsh-workspace-mcp .toolbar:not([data-skin]) .disable,
+          .dsh-workspace-mcp .line[data-skin] > :is(.summary, .settings) + .action { margin-inline-start: auto; }
           .dsh-workspace-mcp .summary .compact { display: none; }
           .dsh-workspace-mcp .service > .line { box-sizing: border-box; min-height: 40px; padding: 7px 9px 7px 12px; }
           .dsh-workspace-mcp .state-mark {
@@ -594,8 +596,15 @@ window.__ModuleLoader__.load({
           const [expanded, expand] = React.useState(!!review && !review.deferred)
           const [selected, select] = React.useState()
           const [pending, setPending] = React.useState()
+          const [reviewId, setReviewId] = React.useState(review?.id)
           const operation = React.useRef(0)
           const activeHint = React.useRef()
+          // Reset prompt-specific UI without remounting the workspace's animated header.
+          if (reviewId !== review?.id) {
+            setReviewId(review?.id)
+            expand(!!review && !review.deferred)
+            select(undefined)
+          }
           const connected = services.filter(service => service.state === 'ready').length
           const total = services.filter(service => service.state !== 'disabled').length
           const failures = services.filter(service => retryable.has(service.state))
@@ -626,7 +635,7 @@ window.__ModuleLoader__.load({
             setPending({ action, target, keepRetryAll: action === 'retry' && failed > 1 })
             try {
               const payload = { sessionId: workspaceSession, workspaceId, target }
-              if (['later', 'once', 'always'].includes(action)) payload.reviewId = review.id
+              if (reviewChoices.includes(action)) payload.reviewId = review.id
               const result = await ctx.connection.rpc.call('/workspace-config', action, payload)
               if (operation.current !== version) return
               if (!result.ok || !result.value) throw new Error('Workspace action unavailable')
@@ -688,7 +697,7 @@ window.__ModuleLoader__.load({
           function authorization() {
             const dynamic = review.items.some(item =>
               ['npx', 'npm', 'pnpm', 'yarn', 'bunx', 'uv', 'uvx'].includes(item.command.split('/').pop()))
-            return h('div', { className: 'panel review' },
+            return h('div', { key: review.id, className: 'panel review' },
               h('strong', null, t('warning')),
               dynamic && h('div', { className: 'muted' }, t('dynamic')),
               h('div', { className: 'review-list' },
@@ -699,7 +708,7 @@ window.__ModuleLoader__.load({
                   h('pre', { dir: 'ltr' }, [item.executable, ...item.args].map(arg => JSON.stringify(arg)).join(' '),
                     item.envNames.length ? '\nenv  ' + item.envNames.join(', ') : ''))),
                 services.filter(item => item.state !== 'pending').map(service)),
-              h('div', { className: 'line choices' }, ['later', 'once', 'always'].map(choice =>
+              h('div', { className: 'line choices' }, reviewChoices.map(choice =>
                 h('button', { key: choice, type: 'button', className: 'action ' + choice,
                   disabled: busy, title: choice === 'always' ? t('remember') : choice === 'once' ? t('onceHint') : undefined,
                   'aria-description': choice === 'once' ? t('onceHint') : undefined,
@@ -722,13 +731,11 @@ window.__ModuleLoader__.load({
             onClick: () => operate(action),
           }, t(action))
           const hasServers = !paused && services.length > 0
-          const ready = phase === 'ready' && !paused && !busy && !review && total > 0 && connected === total
-          const decorate = ready && theme && themes.has?.(theme.id)
+          const decorate = theme && themes.has?.(theme.id)
           return h('div', { className: 'dsh-workspace-mcp', style: { ...dock, '--panel-width': review ? '520px' : '400px' } },
             h('style', null, styles),
             h('div', { className: hasServers && expanded ? 'line toolbar' : 'line' },
               hasServers ? h('button', { type: 'button', className: 'summary', 'aria-expanded': expanded,
-                'data-ready': ready ? '' : undefined,
                 title: summaryTitle, 'aria-description': summaryTitle, 'aria-busy': starting,
                 'aria-label': t('group') + ' ' + count, onClick: () => expand(!expanded) },
               dot(summaryState, !expanded),
@@ -815,8 +822,7 @@ window.__ModuleLoader__.load({
           return h(React.Fragment, { key: workspaceSession },
             warnings.length > 0 && h('div', { role: 'status', style: { ...dock, fontSize: 13 } },
               warnings.map(text => h('div', { key: text }, text))),
-            notice.workspaceId && h(ServiceList, { key: notice.review?.id ?? notice.workspaceId,
-              ...notice, theme: warnings.length ? undefined : notice.theme, hero: match?.hero, t }))
+            notice.workspaceId && h(ServiceList, { key: notice.workspaceId, ...notice, hero: match?.hero, t }))
         }
 
         ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({

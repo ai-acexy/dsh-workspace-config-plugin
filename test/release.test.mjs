@@ -69,9 +69,9 @@ test('release checks keep the exact development pin inside the advertised DSH ra
 })
 
 const detailFiles = ['en', 'zh'].flatMap(lang => [
-  `locale/${lang}.json`, `asserts/overview-${lang}.md`,
-  `asserts/workspace-mcp-${lang}.jpg`, `asserts/workspace-tools-${lang}.jpg`,
-  `asserts/workspace-mention-${lang}.jpg`, `asserts/workspace-retry-${lang}.jpg`,
+  `locale/${lang}.json`, `assets/overview/overview-${lang}.md`,
+  `assets/overview/workspace-mcp-${lang}.jpg`, `assets/overview/workspace-tools-${lang}.jpg`,
+  `assets/overview/workspace-mention-${lang}.jpg`, `assets/overview/workspace-retry-${lang}.jpg`,
 ])
 
 test('DSH resolves the plugin icon, localized overview and package-local screenshots', async () => {
@@ -87,7 +87,7 @@ test('DSH resolves the plugin icon, localized overview and package-local screens
     assert.equal(meta.description[lang], locale.description)
     const doc = await readPackageDocument(files, '', languageChain(request), 1048576, signal)
     assert.equal(doc.origin, 'locale')
-    assert.equal(doc.path, `asserts/overview-${lang}.md`)
+    assert.equal(doc.path, `assets/overview/overview-${lang}.md`)
     const images = Array.from(doc.markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g), match => {
       const image = detailImage(doc.path, match[1])
       assert.equal(image?.mediaType, 'image/jpeg', match[1])
@@ -109,7 +109,7 @@ test('require runtime and localized detail files and reject unintended archive f
     assert.throws(() => checkFiles(files.filter(path => path !== file)), /Missing/)
   }
   for (const file of ['package/extra.js', 'package/test/web.mjs', 'package/dist/index.js.map',
-    'package/asserts/install/package-en.jpg', 'package/asserts/workspace-draft-en.jpg', 'package/locale/draft.json']) {
+    'package/assets/install/package-en.jpg', 'package/assets/overview/workspace-draft-en.jpg', 'package/locale/draft.json']) {
     assert.throws(() => checkFiles([...files, file]))
   }
 })

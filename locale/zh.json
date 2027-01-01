@@ -2,6 +2,6 @@
   "meta": {
     "title": "工作区配置",
     "description": "按工作区管理 MCP 服务，按需启动项目工具，减少无关工具占用的模型上下文。",
-    "detail": "asserts/overview-zh.md"
+    "detail": "assets/overview/overview-zh.md"
   }
 }

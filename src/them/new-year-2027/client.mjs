@@ -5,7 +5,7 @@ export { createScenes }
 // come from the panel. SVG references are scoped to one conversation.
 export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes = createScenes()) {
   const line = host.parentElement
-  const summary = line.querySelector('.summary')
+  let summary = line.firstElementChild
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
   root.innerHTML = artwork
   const $ = selector => root.querySelector(selector)
@@ -18,7 +18,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
 
   const copy = {
     'zh-CN': {
-      button: '点小羊，闪出 2027 并放烟花',
+      button: '点小羊放烟花',
       parade: ['中间走马灯', '关闭走马灯', '开启走马灯'],
       wishes: [
         '新年快乐', '所愿皆成', '万事如意', '平安喜乐',
@@ -30,7 +30,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'en': {
-      button: 'Tap the lamb for 2027 fireworks',
+      button: 'Tap the lamb for fireworks',
       parade: ['Festive parade', 'Turn off the parade', 'Turn on the parade'],
       wishes: [
         'Happy New Year!', 'Here’s to new beginnings!', 'May 2027 bring you joy!', 'Good luck!',
@@ -39,7 +39,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'ja': {
-      button: '子羊をタップして2027年の花火を上げる',
+      button: '子羊をタップして花火を上げる',
       parade: ['お正月のアニメーション', 'アニメーションをオフにする', 'アニメーションをオンにする'],
       wishes: [
         'あけましておめでとう！', '笑顔の一年に', 'すてきな一年を！', '幸せいっぱいの一年に',
@@ -48,7 +48,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'es': {
-      button: 'Toca el corderito para lanzar los fuegos artificiales de 2027',
+      button: 'Toca el corderito para lanzar fuegos artificiales',
       parade: ['Desfile de Año Nuevo', 'Desactivar el desfile', 'Activar el desfile'],
       wishes: [
         '¡Feliz Año Nuevo!', '¡Por nuevos comienzos!', '¡Que 2027 te traiga alegría!', '¡Mucha suerte!',
@@ -57,7 +57,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'fr': {
-      button: 'Touchez l’agneau pour lancer le feu d’artifice de 2027',
+      button: 'Touchez l’agneau pour lancer le feu d’artifice',
       parade: ['Défilé du Nouvel An', 'Désactiver le défilé', 'Activer le défilé'],
       wishes: [
         'Bonne année !', 'Meilleurs vœux !', 'Plein de joie pour 2027 !', 'Bonne santé !',
@@ -66,7 +66,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'de': {
-      button: 'Auf das Lamm tippen und das Feuerwerk für 2027 zünden',
+      button: 'Auf das Lamm tippen und das Feuerwerk zünden',
       parade: ['Neujahrsumzug', 'Umzug ausblenden', 'Umzug einblenden'],
       wishes: [
         'Frohes neues Jahr!', 'Auf neue Anfänge!', 'Viel Glück für 2027!', 'Alles Gute!',
@@ -75,7 +75,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'ru': {
-      button: 'Нажмите на ягнёнка, чтобы запустить фейерверк в честь 2027 года',
+      button: 'Нажмите на ягнёнка, чтобы запустить фейерверк',
       parade: ['Новогоднее шествие', 'Выключить шествие', 'Включить шествие'],
       wishes: [
         'С Новым годом!', 'Счастья в 2027 году!', 'Пусть мечты сбываются!', 'Здоровья и радости!',
@@ -84,7 +84,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       ],
     },
     'pt': {
-      button: 'Toque no cordeirinho para lançar os fogos de artifício de 2027',
+      button: 'Toque no cordeirinho para lançar fogos de artifício',
       parade: ['Desfile de Ano Novo', 'Desativar o desfile', 'Ativar o desfile'],
       wishes: [
         'Feliz Ano Novo!', 'A novos começos!', 'Muita alegria em 2027!', 'Boa sorte!',
@@ -116,7 +116,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   }
   const fontString=(f,px)=>`${f.slant} ${f.weight} ${px}px ${f.family}`
 
-  // Draw without replacement from the phrases that fit this particular surface.
+  // Each channel draws without replacement, including across the shuffle boundary.
   const decks=new Map()
   function nextWish(channel,pool) {
     let deck=decks.get(channel)
@@ -145,7 +145,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   let clip = 'packet', elapsed = 0, playing = false
   let frame = 0, timer = 0, startAt = 0, lastPaint = 0
   let space = 0, wishWidth = 0, wishes = [], currentWish = '', previous = ''
-  let allowed = false, canDecorate = false, played = false
+  let allowed = false, canDecorate = false
   let night = false
   const { button: buttonLabel, wishes: phrases } = copy[language]
   set(trigger, 'aria-label', buttonLabel)
@@ -206,9 +206,10 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     const t=clamp((dist-hold/2)/((duration-hold)/2))
     const step=clip==='lamp' ? t : t*t*(2-t)
     const x=(space-Math.sign(middle)*travel*step)/2
-    const fade=soft(clamp(Math.min(ms,duration-ms)/320))
+    const enter=soft(clamp(ms/320)), exit=soft(clamp((ms-duration+320)/320))
     move(parade,`translate(${x} 13)`)
-    set(art,'opacity',fade)
+    set(art,'opacity',enter*(1-exit))
+    if (space>=360) set(vignette,'opacity',enter*(1-.9*exit))
     if(clip==='packet')redPacket(ms,dist)
     if(clip==='lamp')lanterns(ms)
     if(clip==='wish') {
@@ -276,7 +277,6 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     return true
   }
   function stopSky() {
-    clearYear()
     window.removeEventListener('keydown', escape)
     cancelAnimationFrame(skyFrame)
     window.removeEventListener('resize',resizeSky)
@@ -522,11 +522,8 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     return {dots,width:mask.width,height:mask.height,style,seal}
   }
 
-  // The little lamb at the end of the row has its own blink and a single reusable year display.
-  const sparkFace=$('#spark-face'), sparkEyes=$('#spark-eyes'), sparkLids=$('#spark-lids')
-  const yearSpot=$('#spark-year')
-  const yearKinds=['lanterns','ink','clouds','candy','seals','stars']
-  let blinkTimer=0, closed=false, flash=null
+  const sparkEyes=$('#spark-eyes'), sparkLids=$('#spark-lids')
+  let blinkTimer=0, closed=false
   function squint(value) {
     if(value===closed)return
     closed=value
@@ -537,7 +534,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     if(suspend||!allowed||document.hidden||sky) {
       clearTimeout(blinkTimer)
       blinkTimer=0
-      if(!flash)squint(false)
+      squint(false)
       return
     }
     if(blinkTimer)return
@@ -546,93 +543,6 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       squint(!closed)
       watchLamb()
     },closed?155:rand(2050,4050))
-  }
-
-  function yearArt(kind) {
-    const stars=`<g class="twinkles" fill="#f1a21e">
-      <use href="#shine" transform="translate(-27 -4) scale(2.8)"/>
-      <use href="#shine" transform="translate(27 2) scale(2.5)"/>
-      <circle cx="-26" cy="4" r=".9"/><circle cx="25" cy="-5" r="1.15"/>
-    </g>`
-    if(kind==='ink')return `<g transform="rotate(-6)" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M-25-4Q-10-10 24-6L21-4 26-4 23 0 25 4Q0 5-27 7L-23 4-26 3-23 0-25-1" fill="#b42622" stroke="#e9983e" stroke-width=".65"/>
-      <g transform="translate(-20 -5.4) scale(.094)" fill="none" stroke="#fff1ba">
-        <path d="${brushDigits}" stroke-width="16"/>
-        <path d="${brushSwash}" stroke="#ffb727" stroke-width="10"/>
-      </g></g>${stars}`
-    if(kind==='clouds')return `<g fill="#075655" stroke="#dfa64c" stroke-width=".85">
-      <path d="M-16-8H16Q16-4 21-4V4Q16 4 16 8H-16Q-16 4-21 4V-4Q-16-4-16-8Z"/>
-      <text y="4.6" fill="#ffefa8" stroke="none" font-weight="bold" text-anchor="middle" font-size="14" font-family="Georgia,serif">2027</text>
-      <g color="#dda134"><use href="#cloud" transform="translate(-30 0) scale(.28 .43)"/><use href="#cloud" transform="translate(30 0) scale(-.28 .43)"/></g>
-      </g>${stars}`
-    let art=''
-    if(kind==='lanterns')art='<path d="M-27-10Q0-3 27-10" stroke="#d59b32" stroke-width=".94" fill="none"/>'
-    if(kind==='stars')art='<path d="M-24 5Q-26-10 0-10Q26-10 24 5L19 9Q0 4-19 9Z" fill="#373364" stroke="#e6b44f" stroke-width=".8"/>'
-    const step=kind==='stars'?9:11.7
-    return art+repeat(4,i=>{
-      const side=i-1.5, outer=Math.abs(side)>1
-      const y=kind==='stars'?(outer?1.4:-1.6):kind==='lanterns'?(outer?-1:1):i%2?1:-1
-      const angle=kind==='stars'?side*11:kind==='lanterns'?0:(i%2?8:-8)
-      let tile='', fill='#fff1b5', size=12, family='Georgia,serif', stroke='none'
-      if(kind==='lanterns') {
-        tile=`<rect x="-2.4" y="-7.4" width="4.8" height="14.8" rx="1" fill="url(#foil)" stroke="#bd701a" stroke-width=".55"/>
-          <path d="M0 7v2" stroke="#de4720" stroke-width="1.6"/>
-          <ellipse rx="5.55" ry="6.3" fill="url(#vermilion)" stroke="#a72014" stroke-width=".5"/>`
-        size=10.4
-      } else if(kind==='seals') {
-        tile=`<rect x="-5.3" y="-6.7" width="10.6" height="13.4" rx="1.45" fill="${i%2?'#fff3d3':'#bb2318'}" stroke="#c9301c" stroke-width=".86"/>`
-        fill=i%2?'#bf2316':'#fff3d3'
-        family='American Typewriter,Georgia,serif'
-        size=11.6
-      } else if(kind==='candy') {
-        family='Chalkboard SE,Arial Rounded MT Bold,system-ui,sans-serif'
-        size=14.5
-        stroke='#fff5da'
-        fill=['#cd3842','#d17319','#087d6f','#a33d75'][i]
-      }
-      return `<g transform="translate(${side*step} ${y}) rotate(${angle})"><g class="year-digit">${tile}
-        <text y="${size*.336}" font-size="${size}" fill="${fill}" font-family="${family}" text-anchor="middle" font-weight="900" stroke="${stroke}" stroke-width="2.1" paint-order="stroke fill">${'2027'[i]}</text></g></g>`
-    })+stars
-  }
-
-  function lightYear(start) {
-    const kind=nextWish('head',yearKinds)
-    yearSpot.innerHTML=yearArt(kind)
-    flash={kind,start,digits:[...yearSpot.querySelectorAll('.year-digit')],stars:yearSpot.querySelector('.twinkles')}
-    drawYear(start)
-  }
-  function clearYear() {
-    if(!flash)return
-    flash=null
-    yearSpot.replaceChildren()
-    set(yearSpot,'opacity',0)
-    sparkFace.removeAttribute('transform')
-    squint(false)
-  }
-  // Share the fireworks clock. Repeated clicks replace the local flourish, never an earlier shell.
-  function drawYear(now) {
-    if(!flash)return
-    const {kind,start,digits,stars}=flash
-    const ms=Math.max(0,now-start)
-    if(ms>=1490)return clearYear()
-    const hop=Math.sin(pi*clamp(ms/390))
-    squint(ms<185)
-    move(sparkFace,`translate(0 ${-1.65*hop}) rotate(${6*hop})`)
-    const t=clamp(ms/360), rise=1-(1-t)**3
-    const out=soft(clamp((ms-1110)/380))
-    const scale=.55+.45*rise+.12*Math.sin(pi*t)
-    const x=kind==='ink'?-11*(1-rise):0
-    const twist=(kind==='seals'?16:kind==='stars'?-17:0)*(1-rise)
-    set(yearSpot,'opacity',clamp(ms/90)*(1-out))
-    move(yearSpot,`translate(${x} ${-18-7*rise-4*out}) rotate(${twist}) scale(${kind==='clouds'?rise:scale} ${scale})`)
-    set(stars,'opacity',.67+.33*Math.sin(ms*.016))
-    digits.forEach((digit,i)=>{
-      const u=clamp((ms-i*56)/330)
-      const wave=Math.sin(pi*u)
-      const swing=kind==='lanterns'?Math.sin(ms*.012+i)*6*(1-out):0
-      const y=kind==='lanterns'?-4*(1-u):kind==='candy'?-3*wave:2*(1-u)
-      move(digit,`translate(0 ${y}) rotate(${swing}) scale(${.5+.5*soft(u)+.24*wave})`)
-    })
   }
 
   function launch() {
@@ -654,7 +564,6 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     const end=glyph ? 2570 : kind==='willow' ? 2680 : 2140
     if(shots.length>=totalLimit) shots.shift()
     shots.push({start,arrival,end,x,y,radius,kind,glyph,stars,tint,wind:rand(-27,27),launchX:clamp(x+rand(-.18,.18)),tone:id%3})
-    lightYear(start)
     if(!skyFrame)skyFrame=requestAnimationFrame(drawSky)
   }
 
@@ -859,7 +768,6 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
 
   function drawSky(now) {
     skyFrame=0
-    drawYear(now)
     ctx.clearRect(0,0,cols,rows)
     ctx.lineCap='round'
     shots=shots.filter(s=>now-s.start<s.arrival+s.end)
@@ -999,6 +907,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   const rim=$('.rim'), charm=$('#charm'), firecrackers=$('#cracker-string')
   const year=$('#packet-year'), packet=$('#red-envelope'), outline=$('#speech')
   const switcher=$('#lamp-toggle'), vignette=$('#vignette')
+  const scene=$('#scene'), palettes=['gold','jade','rose','iris','blue']
   const [switchLabel,turnOff,turnOn]=copy[language].parade
   set(switcher,'aria-label',switchLabel)
   $('#scene-palette').innerHTML=scenes.defs
@@ -1076,6 +985,8 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     cancelAnimationFrame(frame)
     clearTimeout(timer)
     timer=frame=0
+    vignette.removeAttribute('data-fading')
+    vignette.removeAttribute('opacity')
     visible(art,false)
     playing=false
   }
@@ -1101,14 +1012,29 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   }
 
   function scenery() {
-    vignette.innerHTML=enabled && space>=360 ? scenes.render(space) : ''
+    const fading=vignette.hasAttribute('data-fading')
+    if (!enabled || space<360 || !(playing || fading || staticOnly || reduced.matches)) {
+      vignette.replaceChildren()
+      return
+    }
+    // Keep the last frame's faint clouds instead of redrawing the static, full-strength motif.
+    if (fading && !fullScene) set(vignette,'opacity',.1)
+    vignette.innerHTML=fading && fullScene ? scenes.render(space,clip,duration) : scenes.render(space)
   }
 
   function idle() {
     clearTasks()
     scenery()
     if (!awake() || !enabled || !canDecorate) return
-    timer=setTimeout(() => begin(),played ? rand(120000,240000) : rand(45000,75000))
+    timer=setTimeout(() => begin(),rand(6000,8000))
+  }
+
+  function finish() {
+    if (space<360) return idle()
+    // The quiet interval starts only once the last trace of the scenery is gone.
+    clearTasks()
+    set(vignette,'data-fading','')
+    scenery()
   }
 
   function begin(kind) {
@@ -1118,7 +1044,8 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     if (!pool.includes(kind)) return
     clearTasks()
     previous=clip=kind
-    played=playing=true
+    set(scene,'data-palette',nextWish('scenery',palettes))
+    playing=true
     fullScene=space>=sceneWidth && (clip!=='wish' || language==='zh-CN')
     if (fullScene) {
       if (clip==='wish') currentWish=nextWish('scroll',scenes.blessings)
@@ -1144,7 +1071,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
   function tick(now) {
     if (!playing) return
     elapsed=clamp(now-startAt,duration)
-    if (elapsed>=duration) return idle()
+    if (elapsed>=duration) return finish()
     if (now-lastPaint>=1000/(fullScene?30:60)-1) {
       drawStage(elapsed)
       lastPaint=now
@@ -1171,18 +1098,29 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     idle()
   }
 
+  function focusPanel() {
+    line.querySelector('button:enabled')?.focus({preventScroll:true})
+  }
+
   function layout() {
+    // The same panel can switch between a service button and a read-only settings label.
+    if (summary !== line.firstElementChild) {
+      resize.unobserve(summary)
+      summary = line.firstElementChild
+      resize.observe(summary)
+    }
     const rect = line.getBoundingClientRect()
     const button = summary.getBoundingClientRect()
     const gap = parseFloat(getComputedStyle(line).columnGap) || 0
-    const stop = line.querySelector('.disable')
-    const end = stop ? stop.getBoundingClientRect().left - gap : rect.right
+    const action = line.querySelector('.action')
+    const end = action ? action.getBoundingClientRect().left - gap : rect.right
     const remaining = end - button.right
-    const active = remaining >= gap+26 && button.height > 0
+    const active = button.height > 0
+    const showStage = active && remaining >= gap+26
     const mini = remaining < gap+40
     const wasAllowed = allowed
     const oldSpace = space
-    allowed = active && !staticOnly && !reduced.matches
+    allowed = showStage && !staticOnly && !reduced.matches
     const room = remaining - (mini ? 26 : 40)
     const headroom = active && button.top >= 24 && button.width >= 80
     const hang = headroom && room >= 18
@@ -1192,14 +1130,13 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     canDecorate = space >= 30
     animated = allowed && canDecorate && headroom
 
-    if ((root.activeElement===trigger && !allowed || root.activeElement===switcher && !animated) && summary.isConnected)
-      summary.focus({preventScroll:true})
+    if (root.activeElement===trigger && !allowed || root.activeElement===switcher && !animated) focusPanel()
     line.toggleAttribute('data-skin',active)
     // The sticky composer scrolls over replies. Reserve the 24px switch and its focus ring
     // inside the dock. The picker already leaves 8px and standalone previews own their spacing.
     line.style.marginTop = active && hero !== undefined ? (hero ? '18px' : '28px') : oldMargin
     backdrop.hidden = !active || hero !== false
-    stage.hidden = !active
+    stage.hidden = !showStage
     visible(gilt,active)
     visible(rim,active)
     visible(hug,headroom)
@@ -1225,7 +1162,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
       switcher.style.top = top - 24 + 'px'
       switcher.style.left = left + button.width - 66 + 'px'
       stage.style.left = button.right - rect.left + inset + 'px'
-      stage.style.width = remaining - inset + 'px'
+      stage.style.width = Math.max(0,remaining-inset) + 'px'
       for (const mark of [trigger,stamp]) mark.classList.toggle('mini',mini)
       trigger.hidden = !allowed
       stamp.hidden = allowed
@@ -1239,7 +1176,7 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     if (!allowed || wasAllowed!==allowed) return reset()
     if (oldSpace===space) return
     // Opening the tool list or resizing should not restart a running countdown.
-    if (!playing && timer && canDecorate) return scenery()
+    if (!playing && canDecorate && (timer || space>=360 && vignette.hasAttribute('data-fading'))) return scenery()
     if (!playing || !canDecorate || !choices().includes(clip)) return idle()
     if (!fullScene) {
       if (clip==='wish') {
@@ -1262,9 +1199,10 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     document.removeEventListener('visibilitychange', reset)
     reduced.removeEventListener('change', layout)
     trigger.onclick = switcher.onclick = null
+    vignette.onanimationend = null
     allowed = enabled = false
     reset()
-    if (root.activeElement && summary.isConnected) summary.focus({ preventScroll: true })
+    if (root.activeElement) focusPanel()
     line.style.position = oldPosition
     line.removeAttribute('data-skin')
     line.style.marginTop = oldMargin
@@ -1276,6 +1214,10 @@ export function mount(host, locale, artwork, { hero, staticOnly } = {}, scenes =
     line.setAttribute('data-skin','')
     trigger.onclick = launch
     switcher.onclick = toggle
+    vignette.onanimationend = event => {
+      if (event.animationName !== 'recede' || !vignette.hasAttribute('data-fading')) return
+      idle()
+    }
     resize.observe(line)
     resize.observe(summary)
     changes.observe(line, { childList: true })

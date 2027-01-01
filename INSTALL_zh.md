@@ -74,7 +74,7 @@ $DesktopDsh = "C:\path\to\resources\runtime\cli\bin\dsh.cmd"
 
 | 1. 在左侧栏选择 **插件** | 2. 点击右上角 **添加插件** |
 | :---: | :---: |
-| ![侧栏里选中的插件入口](asserts/install/sidebar-zh.jpg) | ![刷新旁边的添加插件按钮](asserts/install/add-zh.jpg) |
+| ![侧栏里选中的插件入口](assets/install/sidebar-zh.jpg) | ![刷新旁边的添加插件按钮](assets/install/add-zh.jpg) |
 
 **3. 在“包名或地址”中粘贴以下内容**
 
@@ -84,7 +84,7 @@ $DesktopDsh = "C:\path\to\resources\runtime\cli\bin\dsh.cmd"
 @acexy/dsh-workspace-config-plugin@latest
 ```
 
-![添加插件窗口，已填入完整的 npm 包名，安装源为默认安装源](asserts/install/package-zh.jpg)
+![添加插件窗口，已填入完整的 npm 包名，安装源为默认安装源](assets/install/package-zh.jpg)
 
 **4. 安装并启用**
 

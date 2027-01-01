@@ -21,14 +21,14 @@
 </p>
 
 <p align="center">
-  <img src="asserts/workspace-mcp-en.jpg" width="750" alt="Workspace MCP with files, search and time connected and a draft mentioning @search to find the upload limit">
+  <img src="assets/overview/workspace-mcp-en.jpg" width="750" alt="Workspace MCP with files, search and time connected and a draft mentioning @search to find the upload limit">
   <br>
   <sub>DSH Web, default theme · Click a server name to mention it in a draft. Example servers shown.</sub>
 </p>
 
 | Pick a tool by clicking the tool count | Retry a single server · Dark mode |
 | :---: | :---: |
-| ![The search server expanded to show search_code and find_references](asserts/workspace-tools-en.jpg) | ![A timeout and a startup failure have retry buttons while the third server stays connected](asserts/workspace-retry-en.jpg) |
+| ![The search server expanded to show search_code and find_references](assets/overview/workspace-tools-en.jpg) | ![A timeout and a startup failure have retry buttons while the third server stays connected](assets/overview/workspace-retry-en.jpg) |
 
 ## Why use it?
 
@@ -168,7 +168,7 @@ Approval covers the entire launch list. Changes to programs, arguments or enviro
 
 Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. For the `search` server shown here, type `@search` and press `Tab` on its row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
 
-![Choosing search_code or find_references after typing @search and pressing Tab](asserts/workspace-mention-en.jpg)
+![Choosing search_code or find_references after typing @search and pressing Tab](assets/overview/workspace-mention-en.jpg)
 
 | Action | Scope |
 | --- | --- |

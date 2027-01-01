@@ -1,6 +1,6 @@
 {
   "name": "@acexy/dsh-workspace-config-plugin",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"
@@ -28,7 +28,7 @@
   },
   "files": [
     "dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png",
-    "locale/*.json", "asserts/overview-*.md", "asserts/workspace-*.jpg"
+    "locale/*.json", "assets/overview/overview-*.md", "assets/overview/workspace-*.jpg"
   ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

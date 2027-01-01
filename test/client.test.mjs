@@ -59,8 +59,8 @@ function setup() {
   }
   return {
     source, candidates, signal, set, messages,
-    renderNotice(data) {
-      states.push({ workspaceSession: 'A', workspaceId: 'project', services: [], ...data })
+    renderNotice(data, ...panelState) {
+      states.push({ workspaceSession: 'A', workspaceId: 'project', services: [], ...data }, ...panelState)
       return notice({ workspaceSession: 'A', t: ctx.locale.bind() })
     },
     frame(hero) {
@@ -86,29 +86,70 @@ function setup() {
   }
 }
 
-test('only healthy panels get a local renderer and the current locale', () => {
+test('all existing panels follow the profile theme independently of MCP state', () => {
   const h = setup()
   const ready = { name: 'test', state: 'ready', tools: [] }
-  function decoration(data) {
-    const component = h.renderNotice({ phase: 'ready', services: [ready], ...data }).children.at(-1)
-    return component.type(component.props).children[1].children.at(-1)
+  const pending = { ...ready, state: 'pending' }
+  const review = { id: 'review', root: '/fixture', items: [
+    { name: pending.name, action: 'add', command: 'proof-mcp', executable: '/fixture/proof-mcp', args: [], envNames: [] },
+  ] }
+  const approval = { phase: 'pending', services: [pending], review }
+  const startup = { phase: 'starting', starting: true, services: [
+    { ...ready, state: 'starting' }, { name: 'next', state: 'queued', tools: [] },
+  ] }
+  function render(data, action) {
+    const component = h.renderNotice({ phase: 'ready', services: [ready], ...data },
+      true, undefined, action && { action }).children.at(-1)
+    assert.equal(component.props.key, 'project')
+    return component.type(component.props).children
+  }
+  function decoration(data, action) {
+    return render(data, action)[1].children.at(-1)
   }
   assert.ok(!decoration({}))
+  assert.ok(!decoration(approval))
   assert.ok(!decoration({ theme: { id: 'constructor' } }))
   for (const { id } of campaigns) {
     const theme = { id, endsAt: Date.now() + 1000 }
+    assert.ok(!h.renderNotice({ workspaceId: undefined, theme }).children.at(-1))
     for (const locale of Object.keys(h.messages)) {
       h.language(locale)
-      const view = decoration({ theme })
-      assert.equal(view.props.locale, locale)
-      assert.equal(view.props.theme, theme)
+      for (const panel of [{}, startup, approval, { ...approval, review: { ...review, deferred: true } },
+        { services: [{ ...ready, state: 'disabled' }] }, { phase: 'paused', paused: true, services: [] }]) {
+        const view = decoration({ theme, ...panel })
+        assert.equal(view.props.locale, locale)
+        assert.equal(view.props.theme, theme)
+        assert.ok(!decoration(panel))
+      }
     }
+    for (const action of ['once', 'always', 'later']) {
+      assert.equal(decoration({ theme, ...approval }, action).props.theme, theme)
+    }
+    for (const panel of [startup, { ...startup, services: [ready, startup.services[1]] }, {}]) {
+      assert.equal(decoration({ theme, ...panel }, 'always').props.theme, theme)
+    }
+    for (const phase of ['suspended', 'starting', 'paused']) {
+      const empty = { phase, services: [], theme, paused: phase === 'paused' }
+      const [, line, body] = render(empty, 'always')
+      assert.equal(line.children[0].type, 'span')
+      assert.equal(line.children[0].props.className, 'settings')
+      assert.equal(line.children.at(-1).props.theme, theme)
+      assert.ok(!body)
+      assert.equal(decoration(empty).props.theme, theme)
+      assert.equal(decoration({ ...empty, inspectionFailed: true }, 'always').props.theme, theme)
+    }
+    assert.equal(decoration({ theme, ...startup }, 'retry').props.theme, theme)
+    assert.equal(decoration({ theme, ...approval }, 'disable').props.theme, theme)
     for (const change of [
       { phase: 'pending' }, { phase: 'degraded' }, { phase: 'blocked' }, { starting: true }, { paused: true },
+      { ...approval, review: undefined }, { ...approval, saveFailed: true }, { ...approval, starting: true },
+      { ...approval, services: [pending, { name: 'other', state: 'blocked', tools: [] }] },
+      { ...startup, services: [...startup.services, { name: 'other', state: 'blocked', tools: [] }] },
+      { ...startup, inspectionFailed: true }, { ...startup, services: [] },
       { saveFailed: true }, { inspectionFailed: true }, { modelUnavailable: true }, { services: [] },
       { services: [{ ...ready, disableFailed: true }] }, { services: [{ ...ready, state: 'disabled' }] },
       { services: [{ ...ready, state: 'failed' }] },
-    ]) assert.ok(!decoration({ theme, ...change }))
+    ]) assert.equal(decoration({ theme, ...change }).props.theme, theme)
   }
 })
 

@@ -74,7 +74,7 @@ Open the Web or Desktop instance where you want to use the plugin. The screensho
 
 | 1. Choose **Plugins** in the sidebar | 2. Click **Add plugin** at the top right |
 | :---: | :---: |
-| ![Plugins selected in the sidebar](asserts/install/sidebar-en.jpg) | ![Add plugin next to Refresh](asserts/install/add-en.jpg) |
+| ![Plugins selected in the sidebar](assets/install/sidebar-en.jpg) | ![Add plugin next to Refresh](assets/install/add-en.jpg) |
 
 **3. Enter the package name**
 
@@ -84,7 +84,7 @@ Paste just this line into **Package name or address**. Leave out the terminal co
 @acexy/dsh-workspace-config-plugin@latest
 ```
 
-![Add plugin with the full npm package name and the default registry selected](asserts/install/package-en.jpg)
+![Add plugin with the full npm package name and the default registry selected](assets/install/package-en.jpg)
 
 **4. Install and enable**
 

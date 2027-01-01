@@ -47,8 +47,8 @@ export function checkFiles(list) {
     'dist/them/index.js', 'dist/them/index.d.ts',
     'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
     ...['en', 'zh'].flatMap(language => [
-      `locale/${language}.json`, `asserts/overview-${language}.md`,
-      ...['mcp', 'tools', 'mention', 'retry'].map(view => `asserts/workspace-${view}-${language}.jpg`),
+      `locale/${language}.json`, `assets/overview/overview-${language}.md`,
+      ...['mcp', 'tools', 'mention', 'retry'].map(view => `assets/overview/workspace-${view}-${language}.jpg`),
     ])]
   for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
   for (const entry of list) {
