@@ -6,6 +6,7 @@
     "registry": "https://registry.npmjs.org/"
   },
   "description": "Automatically save model choices and apply isolated workspace MCP settings in DSH Web and Desktop.",
+  "icon": "assets/logo.png",
   "author": "Acexy",
   "license": "Apache-2.0",
   "repository": {
@@ -22,9 +23,13 @@
       "default": "./dist/index.js"
     },
     "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
+  "files": [
+    "dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png",
+    "locale/*.json", "asserts/overview-*.md", "asserts/workspace-*.jpg"
+  ],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
     "dsh": "^0.4.0-rc.1"

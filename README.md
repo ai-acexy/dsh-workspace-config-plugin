@@ -1,139 +1,58 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/logo.png" width="112" alt="">
+  <img src="assets/logo.png" width="128" alt="A helper in a blue whale hat holding an orange MCP toolbox">
 </p>
 
 <h1 align="center">DSH Workspace Config Plugin</h1>
 
 <p align="center">Give each <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> project its own model, reasoning level and MCP servers.</p>
-<p align="center"><strong>English</strong> · <a href="https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/README_zh.md">简体中文</a></p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/workspace-mcp-en.jpg" width="434" alt="Workspace MCP with all three servers connected and a draft asking @search to find the file upload handler">
-  <br>
-  <sub>Click a server name in Workspace MCP to mention it in your draft.</sub>
+  <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/v/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/dm/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="Monthly npm downloads"></a>
+  <a href="https://github.com/ai-acexy/dsh-workspace-config-plugin/actions/workflows/package-check.yml"><img src="https://github.com/ai-acexy/dsh-workspace-config-plugin/actions/workflows/package-check.yml/badge.svg" height="20" alt="Project checks"></a>
+  <a href="https://dshsea.com/r/ai-acexy/dsh-workspace-config-plugin"><img src="https://dshsea.com/badge.svg" height="20" alt="View this plugin on DSH Sea"></a>
 </p>
 
-## Features
+<p align="center">
+  <strong>English</strong> · <a href="README_zh.md">简体中文</a> &nbsp; | &nbsp;
+  <a href="INSTALL.md">Installation guide</a> ·
+  <a href="#configure-project-mcp-servers">MCP examples</a> ·
+  <a href="#manage-workspace-mcp-permissions">Permissions</a>
+</p>
 
-Use a reasoning model and code search in one project, and a lightweight model and document search in another. Web and Desktop use the project model for new chats and ask before starting project MCP servers for the first time. Everything else inherits DSH defaults.
+<p align="center">
+  <img src="asserts/workspace-mcp-en.jpg" width="750" alt="Workspace MCP with files, search and time connected and a draft mentioning @search to find the upload limit">
+  <br>
+  <sub>DSH Web, default theme · Click a server name to mention it in a draft. Example servers shown.</sub>
+</p>
 
-- **Remember your model.** Change the model or reasoning level in a chat to save it for that project.
-- **Customize MCP by project.** Add, replace or disable individual servers and inherit the rest. Each Agent has its own connections to project servers.
-- **Manage tools from chat.** Review and approve servers, retry failed connections and mention a server or tool with `@`.
-- **Pause workspace settings.** Restore global MCP servers across the workspace while keeping each chat's selected model.
+| Pick a tool by clicking the tool count | Retry a single server · Dark mode |
+| :---: | :---: |
+| ![The search server expanded to show search_code and find_references](asserts/workspace-tools-en.jpg) | ![A timeout and a startup failure have retry buttons while the third server stays connected](asserts/workspace-retry-en.jpg) |
+
+## Why use it?
+
+Use a reasoning model and code search in a codebase, then switch to a lighter model and a reference library in a documentation project. Web and Desktop read each project's choices from `.dsh/cordis.patch.yml` in its root. Anything you leave out inherits DSH defaults.
+
+| What gets in the way | What the plugin does |
+| --- | --- |
+| Choosing the same model for every new chat | Change the model or reasoning level once. New chats in that project inherit the choice. Existing chats keep theirs. |
+| A server only belongs in one project | Add, replace or disable individual MCP servers for that project. Each Agent connects separately. Other workspaces keep their settings. |
+| An unfamiliar project wants to start programs | Review programs above the message box. Allow them once, remember your decision or keep chatting and decide later. |
 
 ## Install
 
-Use the `standard` preset in a local DeepSeek Harness (DSH) workspace. Install the plugin separately in Web and Desktop. Both read the same project file.
+Use a local workspace with the `standard` preset. Web and Desktop need separate installations. Pick one method for the app you use.
 
-> [!IMPORTANT]
-> **Use only with trusted projects.** A project can automatically select a configured model provider. Approved MCP programs run with DSH permissions and may access local files and the network.
+| Your setup | Installation guide |
+| --- | --- |
+| DSH Web launched with `npx` | [Install and start Web](INSTALL.md#web) · [Troubleshoot pnpm and npx](INSTALL.md#troubleshooting) |
+| DSH desktop app | [Use the CLI bundled with Desktop](INSTALL.md#desktop) |
+| Web or Desktop is already open | [Install from the Plugins menu (screenshots)](INSTALL.md#plugins-menu) |
 
-### Web with npx
+Type `/workspace` in the message box. **Workspace settings** in the suggestions confirms the plugin loaded. [Verify installation](INSTALL.md#verify-installation) · [List and uninstall](INSTALL.md#list-and-uninstall)
 
-Use a Node.js release supported by DSH. With `npx`, you can run both `dsh` and `pnpm` without a global install. The plugin stays in your Web profile.
-
-**Install or update the plugin**
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-```
-
-If `@latest` picks an older build, retry after pnpm’s default 24-hour waiting period. Pinning a new build can add a `minimumReleaseAgeExclude` exception.
-
-**Start Web**
-
-Stop any running Web session with `Ctrl+C` first. On macOS and Linux, this command lets Web find `pnpm` and [keeps MCP servers from inheriting the package list](#troubleshooting-web-with-npx).
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest env -u npm_config_package dsh web
-```
-
-**Uninstall the plugin**
-
-Stop Web with `Ctrl+C`. Use the package name even if you installed from a local file. Project settings stay in place.
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-<details>
-<summary>List installed Web plugins</summary>
-
-The list includes `@acexy/dsh-workspace-config-plugin` after installation. The entry disappears after removal. To confirm the plugin loaded, [verify the installation](#verify-the-installation).
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
-```
-
-</details>
-
-<details>
-<summary>Short commands if you already have dsh and pnpm</summary>
-
-Install and start Web
-
-```sh
-dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-dsh web
-```
-
-Stop Web before uninstalling
-
-```sh
-dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-</details>
-
-### Desktop
-
-Open Desktop once, then quit it completely. Set `DESKTOP_DSH` to the path of the **CLI bundled with Desktop**. Reopen the app after installation.
-
-```sh
-DESKTOP_DSH="/path/to/resources/runtime/cli/bin/dsh"
-"$DESKTOP_DSH" plugin --profile desktop add @acexy/dsh-workspace-config-plugin@latest
-```
-
-<details>
-<summary>Uninstall the Desktop plugin</summary>
-
-Quit Desktop completely. Run this in the terminal where you set `DESKTOP_DSH`, then reopen the app.
-
-```sh
-"$DESKTOP_DSH" plugin --profile desktop remove @acexy/dsh-workspace-config-plugin
-```
-
-</details>
-
-### Verify the installation
-
-Open a local workspace in Web or Desktop and type `/workspace` in the message box. Look for **Workspace settings** in the command suggestions. This confirms the plugin loaded, even without a project configuration file. To see the full status report, run the command in a chat that already has messages.
-
-<details>
-<summary>Troubleshoot compatibility and update errors</summary>
-
-- DSH blocks an **incompatible plugin** from loading. Your DSH version must fall within the plugin's [`engines.dsh` range](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md). Install a compatible plugin and restart Web or Desktop. If npm has no matching release yet, build a [local package](#local-package) from compatible source.
-- If **checking for updates fails** or an MCP server reports `sh: github:…: No such file or directory`, see [Troubleshooting Web with npx](#troubleshooting-web-with-npx).
-
-</details>
-
-### Local package
-
-<details>
-<summary>Build a .tgz file for Web and Desktop from source</summary>
-
-Run these commands in the root of this repository. The last command prints the package filename.
-
-```sh
-npm ci
-npm run build
-npm pack --ignore-scripts --silent
-```
-
-In either install command, replace the package name and `@latest` after `add` with the absolute path to the generated `.tgz` file.
-
-</details>
+> **Use only with trusted projects.** Projects can automatically select a configured model provider. Approved MCP programs run with DSH permissions and may access local files and the network.
 
 ## Usage
 
@@ -165,6 +84,9 @@ mcp:
 
 To use an existing npm cache, add `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }` under `files`. Use the path from `npm config get cache`.
 
+<details>
+<summary>More examples · uvx, a local Node.js server and disabling a global server</summary>
+
 **Convert time zones with uvx**
 
 If you have `uvx` installed, this starts the [Time server](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md) with Shanghai as its local time zone.
@@ -190,15 +112,24 @@ mcp:
   reports: false
 ```
 
-To combine examples, put all entries under **one** `mcp:` key. The example adds `search` or replaces its entire global entry if one exists. Setting `reports: false` disables `reports` only in this project. Remove that line to inherit it again. Unlisted servers keep their global settings.
+This adds or replaces `search` in the project. Setting `reports: false` disables `reports` only here. Remove that line to inherit it again.
+
+</details>
+
+Put all servers under a single `mcp:` key. A project entry replaces the entire global entry of the same name. Unlisted servers keep their global settings.
 
 Save the file and run `/workspace reload` in chat. Then run `/workspace` to check the model source and server status.
+
+<details>
+<summary>If reload fails or a server uses unexpected settings</summary>
 
 If the project file cannot be read or parsed, reload reports an error and stops the previous project connections. Any existing blocks on global servers stay in place. Fix the file and run `/workspace reload` again. If the workspace is paused, click **Enable** again after fixing the file. An empty file or `{}` restores the defaults.
 
 If a project replacement cannot start because its program is missing or disallowed, check the service row. **Using global** means the same-named server still follows DSH’s global settings and permissions. **Blocked** means the project server is unavailable and no global fallback is active. To explicitly block a global server in this project, set its entry to `false`.
 
 Avoid double underscores (`__`) in server names. DSH uses them to separate server and tool names. If a name is ambiguous, the plugin skips that entry. A warning identifies any server that still follows global settings despite a request to disable it.
+
+</details>
 
 ### Manage workspace MCP permissions
 
@@ -215,6 +146,8 @@ Approval covers the entire launch list. Changes to programs, arguments or enviro
 ### Use tools in chat
 
 Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. You can also type `@search` and press `Tab` on the server row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
+
+![Choosing search_code or find_references after typing @search and pressing Tab](asserts/workspace-mention-en.jpg)
 
 | Action | Scope |
 | --- | --- |
@@ -259,29 +192,4 @@ Timeouts use positive whole milliseconds. The defaults are 60000 for startup (`s
 
 </details>
 
-## Troubleshooting Web with npx
-
-### The plugin is running but Web cannot check for updates
-
-If the plugin details show `spawn pnpm ENOENT`, Web could not find `pnpm` to check the registry. The `-p pnpm` option makes pnpm available only for that invocation of `npx`. Include it when starting Web, even if you already used it to install the plugin. A failed update check alone does not prevent MCP servers from starting.
-
-### An MCP server fails with `sh: github:owner/repo: No such file or directory`
-
-If the server also uses `npx`, it can inherit the outer `npx -p` package list through `npm_config_package`. With that list set, [npx treats the first positional argument as a command](https://docs.npmjs.com/cli/v11/commands/npm-exec/). The shell then tries to run a file named `github:owner/repo`.
-
-### Restart Web with both fixes
-
-Stop Web with `Ctrl+C` and use the [Web launch command](#web-with-npx). On macOS and Linux, you can also define this function in Bash or Zsh to reuse the same options. `env -u npm_config_package` clears the inherited package list for DSH and its child processes while keeping `pnpm` on `PATH`.
-
-```sh
-dsh() {
-  npx -y -p pnpm -p @deepseek-ai/dsh@latest \
-    env -u npm_config_package dsh "$@"
-}
-
-dsh web
-```
-
-Retry the update check on the plugin details page. For an MCP startup error, retry the affected server in the Workspace MCP panel. You do not need to reinstall the plugin.
-
-[Apache License](https://github.com/ai-acexy/dsh-workspace-config-plugin/blob/main/LICENSE)
+[Installation and troubleshooting](INSTALL.md) · [npm](https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin) · [Apache License 2.0](LICENSE)

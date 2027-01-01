@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace Config",
+    "description": "Remember the model and reasoning level for each project. Review, connect and mention its MCP servers in chat.",
+    "detail": "asserts/overview-en.md"
+  }
+}

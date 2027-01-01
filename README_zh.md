@@ -1,139 +1,58 @@
 <p align="center">
-  <img src="assets/logo.png" width="112" alt="">
+  <img src="assets/logo.png" width="128" alt="蓝鲸帽小助手抱着橙色 MCP 工具箱">
 </p>
 
 <h1 align="center">DSH Workspace Config Plugin</h1>
 
-<p align="center">在 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 里，为每个项目设置独立的模型、推理等级和 MCP 服务。</p>
-<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
+<p align="center">让 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 记住每个项目的模型、推理等级和 MCP 服务。</p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/ai-acexy/dsh-workspace-config-plugin/main/assets/workspace-mcp-zh.jpg" width="434" alt="工作区 MCP 的三个服务均已连接，对话框中已插入 @search 和文件上传查询草稿">
-  <br>
-  <sub>点击工作区 MCP 面板里的服务名，即可在对话框中引用该服务。</sub>
+  <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/v/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="npm 版本"></a>
+  <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/dm/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="npm 月下载量"></a>
+  <a href="https://github.com/ai-acexy/dsh-workspace-config-plugin/actions/workflows/package-check.yml"><img src="https://github.com/ai-acexy/dsh-workspace-config-plugin/actions/workflows/package-check.yml/badge.svg" height="20" alt="项目检查"></a>
+  <a href="https://dshsea.com/r/ai-acexy/dsh-workspace-config-plugin"><img src="https://dshsea.com/badge.svg" height="20" alt="在 DSH Sea 查看插件"></a>
 </p>
 
-## 主要功能
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp; | &nbsp;
+  <a href="INSTALL_zh.md">安装指南</a> ·
+  <a href="#配置项目-mcp">配置示例</a> ·
+  <a href="#管理工作区-mcp-授权">授权与管理</a>
+</p>
 
-写代码时用推理模型和代码搜索，写文档时用轻量模型和资料检索。Web 和 Desktop 都会为新对话选用项目模型，首次启动项目 MCP 前会请你确认。未配置的部分沿用 DSH 全局设置。
+<p align="center">
+  <img src="asserts/workspace-mcp-zh.jpg" width="750" alt="工作区 MCP 的 files、search、time 均已连接，草稿中用 @search 查找上传大小限制">
+  <br>
+  <sub>DSH Web 默认主题实拍 · 点击服务名，把 @search 插入草稿。图中使用示例服务。</sub>
+</p>
 
-- **自动记住模型**，在对话里切换模型或推理等级即可保存到项目。
-- **按项目配置 MCP**，可新增、替换或禁用指定服务。每个 Agent 独立连接项目服务。
-- **在对话里管理服务**，核对启动清单、授权、重试，用 `@` 引用服务或工具。
-- **一键停用项目配置**，让整个工作区恢复全局 MCP，保留各对话已选的模型。
+| 点击工具数量，选择具体工具 | 单独重试失败的服务 · 深色模式 |
+| :---: | :---: |
+| ![展开 search 的两个工具 search_code 和 find_references](asserts/workspace-tools-zh.jpg) | ![超时和启动失败的服务旁有重试按钮，其他服务保持连接](asserts/workspace-retry-zh.jpg) |
+
+## 解决什么问题
+
+写代码时，你可能需要高推理等级和代码搜索。切到文档项目时，只想用轻量模型和资料检索。插件把选择保存在项目根目录的 `.dsh/cordis.patch.yml`，Web 和 Desktop 都能读取。没配置的部分沿用 DSH 全局设置。
+
+| 使用场景 | 插件的处理方式 |
+| --- | --- |
+| 每次新建对话都要重新选模型 | 在对话里切换一次模型或推理等级，同项目的新对话自动沿用，已有对话保持原样。 |
+| 某个 MCP 服务只适合一个项目 | 按项目新增、替换或禁用服务。每个 Agent 单独连接项目服务，其他工作区不受影响。 |
+| 打开陌生项目，想先确认会运行什么 | 在输入框上方核对启动清单，决定暂不加载、仅本次或始终允许。可以先聊天，稍后再授权。 |
 
 ## 安装
 
-使用 DSH 本地工作区和 `standard` 预设。Web 和 Desktop 需分别安装插件，两端共用项目配置。
+插件适用于使用 `standard` 预设的本地工作区。Web 和 Desktop 需要分别安装。
 
-> [!IMPORTANT]
+| 你正在使用 | 安装入口 |
+| --- | --- |
+| 用 `npx` 启动 DSH Web | [Web 安装与启动](INSTALL_zh.md#web) · [pnpm 和 npx 排错](INSTALL_zh.md#常见问题) |
+| DSH 桌面应用 | [用 Desktop 自带的命令行安装](INSTALL_zh.md#desktop) |
+| 已经打开的 Web 或 Desktop | [通过插件菜单安装（图解）](INSTALL_zh.md#插件菜单) |
+
+在消息框输入 `/workspace`，看到 **Workspace settings** 即表示插件已加载。[验证安装](INSTALL_zh.md#验证安装) · [查看与卸载](INSTALL_zh.md#查看与卸载)
+
 > **只在可信项目中使用。** 项目可以自动选择已配置的模型提供商。获准的 MCP 程序以 DSH 的权限运行，可能访问本机文件和网络。
-
-### Web（npx）
-
-使用 DSH 支持的 Node.js 运行 `npx`，无需全局安装 `dsh` 或 `pnpm`。插件保存在 Web Profile 中。
-
-**安装或更新插件**
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-```
-
-如果 `@latest` 仍装到旧包，请等新包发布满 24 小时后重试。提前指定新包可能让 pnpm 写入 `minimumReleaseAgeExclude` 例外。
-
-**启动 Web**
-
-如果 Web 已在运行，先按 `Ctrl+C` 停止。在 macOS 和 Linux 上，以下命令能让 Web 找到 `pnpm`，同时[避免 MCP 服务继承外层 npx 的包列表](#用-npx-启动-web-时的常见问题)。
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest env -u npm_config_package dsh web
-```
-
-**卸载插件**
-
-先按 `Ctrl+C` 停止 Web。即使通过本地安装包安装，卸载时也使用包名。项目配置文件会保留。
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-<details>
-<summary>查看 Web 已安装的插件</summary>
-
-安装后列表中应有 `@acexy/dsh-workspace-config-plugin`，卸载后该项消失。要确认插件已加载，请看[验证安装](#验证安装)。
-
-```sh
-npx -y -p pnpm -p @deepseek-ai/dsh@latest dsh plugin --profile web list
-```
-
-</details>
-
-<details>
-<summary>已安装 dsh 和 pnpm 时使用短命令</summary>
-
-安装并启动 Web
-
-```sh
-dsh plugin --profile web add @acexy/dsh-workspace-config-plugin@latest
-dsh web
-```
-
-停止 Web 后卸载
-
-```sh
-dsh plugin --profile web remove @acexy/dsh-workspace-config-plugin
-```
-
-</details>
-
-### Desktop
-
-先打开一次 Desktop，然后完全退出应用。将 `DESKTOP_DSH` 设为**桌面应用自带的命令行工具**的实际路径。安装后重新打开应用。
-
-```sh
-DESKTOP_DSH="/path/to/resources/runtime/cli/bin/dsh"
-"$DESKTOP_DSH" plugin --profile desktop add @acexy/dsh-workspace-config-plugin@latest
-```
-
-<details>
-<summary>卸载 Desktop 插件</summary>
-
-完全退出 Desktop，在设置了 `DESKTOP_DSH` 的终端中执行以下命令，然后重新打开应用。
-
-```sh
-"$DESKTOP_DSH" plugin --profile desktop remove @acexy/dsh-workspace-config-plugin
-```
-
-</details>
-
-### 验证安装
-
-在 Web 或 Desktop 的本地工作区输入 `/workspace`，命令候选中出现 **Workspace settings** 就说明插件已加载。无需先创建项目配置文件。要查看完整状态报告，请在已有消息的对话中执行该命令。
-
-<details>
-<summary>提示“不兼容”或“无法检查更新”怎么办？</summary>
-
-- **与当前 DSH 版本不兼容**意味着插件未加载。DSH 版本需落在插件声明的 [`engines.dsh` 范围](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/preset/agent-preset/skills/dsh-doc/references/dsh-version.md)内。请安装兼容的插件并重启对应的应用。若 npm 暂无匹配的包，可用兼容的源码构建[本地安装包](#本地安装包)。
-- 若提示**无法检查更新**，或 MCP 服务启动时报 `sh: github:…: No such file or directory`，请参阅[用 npx 启动 Web 时的常见问题](#用-npx-启动-web-时的常见问题)。
-
-</details>
-
-### 本地安装包
-
-<details>
-<summary>从源码生成 Web 和 Desktop 通用的 .tgz 文件</summary>
-
-在插件仓库根目录运行以下命令，最后一条命令会输出安装包文件名。
-
-```sh
-npm ci
-npm run build
-npm pack --ignore-scripts --silent
-```
-
-在 Web 或 Desktop 的安装命令中，将 `add` 后的包名和 `@latest` 一起替换为生成的 `.tgz` 文件的绝对路径。
-
-</details>
 
 ## 使用
 
@@ -165,6 +84,9 @@ mcp:
 
 要复用 npm 缓存，可在 `files` 下添加 `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }`，路径换成 `npm config get cache` 的输出。
 
+<details>
+<summary>更多示例 · uvx 时区转换、本地 Node.js 服务和禁用全局服务</summary>
+
 **用 uvx 转换时区**
 
 本机已安装 `uvx` 时，可启动 [Time 服务](https://github.com/modelcontextprotocol/servers/blob/main/src/time/README.md)，将本地时区设为上海。
@@ -190,9 +112,16 @@ mcp:
   reports: false
 ```
 
-组合使用时，把各项写在**同一个** `mcp:` 下。若全局已有 `search`，项目会整项替换它，否则会新增服务。`reports: false` 只在本项目禁用 `reports`，删除该行即可恢复继承。未列出的服务沿用全局设置。
+这里的 `search` 在本项目中生效。`reports: false` 只在本项目禁用 `reports`，删除该行即可恢复继承。
+
+</details>
+
+多个服务写在同一个 `mcp:` 下。项目中的同名服务会整项替换全局服务，未列出的服务沿用全局设置。
 
 保存后，在对话中输入 `/workspace reload`，再用 `/workspace` 查看模型来源和服务状态。
+
+<details>
+<summary>重载出错或服务状态不符合预期</summary>
 
 如果项目文件读取或解析失败，重载会报错并关闭原有项目连接，已生效的全局服务屏蔽会保留。修复文件后再次执行 `/workspace reload` 即可。如果工作区已停用，修复后可直接再点 **启用**。清空文件或写入 `{}` 后重载会恢复默认设置。
 
@@ -200,9 +129,11 @@ mcp:
 
 服务名请避开双下划线（`__`），DSH 用它分隔服务名与工具名。名称有歧义时，插件会跳过该项。如果请求禁用的服务仍沿用全局设置，面板会提示具体服务名。
 
+</details>
+
 ### 管理工作区 MCP 授权
 
-首次打开项目时，输入框上方的 **工作区 MCP** 会列出待启动的服务。核对项目目录，展开每项查看是新增还是替换、实际程序、参数和环境变量名。确认前不会启动项目程序，仍可正常聊天。示例中的 `reports: false` 无需启动程序，直接生效。
+首次打开项目时，输入框上方的 **工作区 MCP** 会列出待启动的服务。核对项目目录，展开每项查看是新增还是替换、实际程序、参数和环境变量名。确认前不会启动项目程序，仍可正常聊天。`reports: false` 这类配置无需启动程序，直接生效。
 
 | 选择 | 效果 |
 | --- | --- |
@@ -215,6 +146,8 @@ mcp:
 ### 在对话里使用工具
 
 展开输入框上方的 **工作区 MCP**，点击已连接的服务名即可引用服务，点击工具数量可选择具体工具。也可以输入 `@search`，在服务行按 `Tab` 选择工具。引用会插入草稿，是否调用由模型决定。
+
+![输入 @search 并按 Tab，选择 search_code 或 find_references](asserts/workspace-mention-zh.jpg)
 
 | 操作 | 作用范围 |
 | --- | --- |
@@ -259,29 +192,4 @@ model:
 
 </details>
 
-## 用 npx 启动 Web 时的常见问题
-
-### 插件正在运行，但详情页显示“无法检查更新”
-
-若详情中出现 `spawn pnpm ENOENT`，说明 Web 在查询版本时找不到 `pnpm`。`-p pnpm` 只为当次 `npx` 调用提供 pnpm。即使安装插件时已加上该选项，启动 Web 时也需要保留。更新检查失败本身不影响 MCP 服务启动。
-
-### MCP 服务启动时报 `sh: github:owner/repo: No such file or directory`
-
-如果 MCP 服务也由 `npx` 启动，内层 `npx` 可能通过 `npm_config_package` 继承外层 `npx -p` 指定的包列表。此时，[npx 会把第一个位置参数当作命令](https://docs.npmjs.com/cli/v11/commands/npm-exec/)，Shell 就会尝试执行名为 `github:owner/repo` 的文件。
-
-### 同时解决这两个问题
-
-按 `Ctrl+C` 停止 Web，再用[安装章节中的启动命令](#webnpx)重启。在 macOS 和 Linux 上，也可以在 Bash 或 Zsh 中定义以下函数，复用相同的启动参数。`env -u npm_config_package` 只清除 DSH 及其子进程继承的包列表，仍保留 `PATH` 中的 `pnpm`。
-
-```sh
-dsh() {
-  npx -y -p pnpm -p @deepseek-ai/dsh@latest \
-    env -u npm_config_package dsh "$@"
-}
-
-dsh web
-```
-
-重启后，在插件详情页重试更新检查。若之前是 MCP 启动失败，在工作区 MCP 面板重试对应服务即可。无需重新安装插件。
-
-[Apache License](LICENSE)
+[安装与排错](INSTALL_zh.md) · [npm](https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin) · [Apache 2.0 许可证](LICENSE)
