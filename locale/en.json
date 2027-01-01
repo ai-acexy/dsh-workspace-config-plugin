@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Workspace Config",
+    "description": "Manage MCP servers per workspace. Launch project servers on demand and keep unrelated tools out of the model’s context.",
+    "detail": "assets/overview/overview-en.md"
+  }
+}

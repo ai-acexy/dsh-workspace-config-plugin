@@ -1,0 +1,392 @@
+<style>
+  :host {
+    position:absolute; inset:0; pointer-events:none;
+    --seal:light-dark(#fff6e6,#43201c); --seal-ink:light-dark(#a32a13,#ffdc95);
+    --trim:light-dark(#e2ad59,#ac7045); --gold:light-dark(#b97609,#ffd26f);
+    --hot:light-dark(#d14021,#ff7751);
+  }
+  * { box-sizing:border-box }
+  [hidden] { display:none !important }
+  svg { display:block; overflow:visible }
+  .backdrop {
+    position:absolute; z-index:-2; inset:-36px 0 0;
+    background:linear-gradient(transparent, var(--dsw-alias-bg-base, Canvas) 10px)
+  }
+  .gilt {
+    position:absolute; z-index:-1;
+    filter:drop-shadow(0 1.6px 1.45px rgba(163,63,21,.13))
+  }
+  .goat-switch {
+    position:absolute; z-index:1; display:block; width:62px; height:24px;
+    padding:0; border:0; border-radius:12px; appearance:none; margin:0;
+    color:inherit; background:none; overflow:visible; touch-action:manipulation
+  }
+  .goat-switch:enabled { cursor:pointer; pointer-events:auto }
+  .goat-switch:disabled { opacity:1 }
+  .goat-switch svg { pointer-events:none }
+  .goat-switch[aria-checked=false] .lit { opacity:0 }
+  .goat-switch:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--accent)); outline-offset:1px }
+  @media (prefers-reduced-motion:no-preference) {
+    .goat-switch .lit { transition:opacity .16s ease-in-out }
+    #vignette[data-fading] { animation:recede .35s ease-out forwards }
+  }
+  @keyframes recede { to { opacity:0 } }
+  .rim { position:absolute; pointer-events:none }
+  .hug { position:absolute; width:35.1px; height:27px }
+  .stage { position:absolute; top:50%; transform:translateY(-50%); height:26px; display:flex; align-items:center; justify-content:end }
+  #scene {
+    position:absolute; inset:0; height:26px; width:100%; overflow:hidden; pointer-events:none;
+    --cloud:light-dark(#d78b25,#ffd07a); --wind:light-dark(#eea53e,#ffc365);
+    --plum:light-dark(#ec5728,#ff815f); --glint:light-dark(#efa426,#ffdc88)
+  }
+  #scene[data-palette=jade] {
+    --cloud:light-dark(#138a83,#73e1c8); --wind:light-dark(#47b6a3,#59c7bb);
+    --plum:light-dark(#e55268,#ff8596); --glint:light-dark(#ce921c,#ffe195)
+  }
+  #scene[data-palette=rose] {
+    --cloud:light-dark(#c03b68,#ff8fa2); --wind:light-dark(#ee7890,#f9a0a0);
+    --plum:light-dark(#cb431e,#ffbc72); --glint:light-dark(#e89826,#ffd588)
+  }
+  #scene[data-palette=iris] {
+    --cloud:light-dark(#8054bd,#c5a4ff); --wind:light-dark(#a48ce4,#aa94f5);
+    --plum:light-dark(#dc498f,#ff91bd); --glint:light-dark(#c98830,#ffdc97)
+  }
+  #scene[data-palette=blue] {
+    --cloud:light-dark(#2776bd,#81c8ff); --wind:light-dark(#52aacd,#68cfe2);
+    --plum:light-dark(#ee6c19,#ffa665); --glint:light-dark(#288fa4,#92e9eb)
+  }
+  .mark {
+    position:relative; display:grid; place-items:center; flex:none; width:40px; height:26px;
+    padding:0; border:0; border-radius:50%; color:var(--seal-ink);
+  }
+  .mark svg { width:100%; height:26px; pointer-events:none }
+  .mark.mini { width:26px }
+  button.mark { appearance:none; pointer-events:auto; cursor:pointer; background:none; margin:0 }
+  button.mark:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--accent)); outline-offset:2px }
+  button.mark:hover, button.mark:active { background:radial-gradient(circle closest-side,var(--seal) 91%,transparent 100%) }
+</style>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute">
+  <defs>
+    <path id="shine" d="M0-1Q.08-.1.91 0 .08.1 0 1-.08.1-.91 0-.08-.1 0-1"/>
+    <linearGradient id="fleece" x2=".2" y2="1">
+      <stop stop-color="#fffef7"/><stop offset=".64" stop-color="#fff8df"/><stop offset="1" stop-color="#f7d9ad"/>
+    </linearGradient>
+    <linearGradient id="wheat" x1="0" x2="0" y2="1">
+      <stop stop-color="#efad4d"/><stop offset=".5" stop-color="#ffc65e"/><stop offset="1" stop-color="#c97324"/>
+    </linearGradient>
+    <linearGradient id="vermilion" x2=".24" y2="1">
+      <stop stop-color="#ff6233"/><stop offset=".56" stop-color="#f02b16"/><stop offset="1" stop-color="#bd1212"/>
+    </linearGradient>
+    <linearGradient id="foil" x2=".8" y2=".4">
+      <stop stop-color="#f9c755"/><stop offset=".46" stop-color="#fff9b8"/><stop offset="1" stop-color="#ffb731"/>
+    </linearGradient>
+    <radialGradient id="blush"><stop stop-color="#fa7362"/><stop offset="1" stop-color="#ff9c69" stop-opacity=".1"/></radialGradient>
+    <g id="horn" stroke="#864424" stroke-width="1.6" stroke-linejoin="round">
+      <path d="M-24-18C-31-45-65-29-53-7C-48 4-31 1-32-12C-32-23-47-21-45-14c.4 4 6 5 6 1C-42-8-46-17-40-17" fill="url(#wheat)"/>
+      <path d="M-28-19C-33-36-55-30-52-13m4 5c6 6 14-1 10-6" fill="none" stroke="#ffe299" stroke-width="2.5"/>
+      <path d="M-42-29l2 4m-11 8-4 1m9 10-2 3" stroke="#b46029" fill="none"/>
+    </g>
+    <g id="lamb" stroke="#844221" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7">
+      <g id="lamb-head" transform="rotate(-4)">
+        <g id="ear-left">
+          <path d="M-31-10C-70-21-72 22-36 10" fill="#ffe3bb"/>
+          <path d="M-39-3Q-60-9-55 5Q-45 10-39-3" stroke="none" fill="#ef8f77"/>
+        </g>
+        <g id="ear-right">
+          <path d="M31-10C70-21 72 22 36 10" fill="#ffe3bb"/>
+          <path d="M39-3Q60-9 55 5Q45 10 39-3" stroke="none" fill="#ef8f77"/>
+        </g>
+        <path d="M-34-18C-50-16-49 5-41 10Q-44 24-28 24Q-19 37-7 29Q3 37 15 29Q30 33 34 23Q48 20 43 7Q52-10 35-20L5-33Z" fill="url(#fleece)"/>
+        <path d="M-32-7C-38 14-28 25-4 26C16 27 32 18 30-2Q26-24 6-22C-14-25-29-20-32-7Z" fill="#ffdaae" stroke="#c98450" stroke-width="1.35"/>
+        <ellipse cx="-23" cy="12" rx="9" ry="5.7" stroke="none" fill="url(#blush)"/>
+        <ellipse cx="20" cy="12" rx="9" ry="5.7" stroke="none" fill="url(#blush)"/>
+        <use href="#horn"/><use href="#horn" transform="scale(-1 1)"/>
+        <path d="M-31-7C-43-14-38-28-27-28Q-25-42-10-37C-3-48 13-44 15-36Q29-39 32-26Q46-18 34-7Q27-2 21-8Q14-2 5-7C-7 2-17-2-20-9Q-26-4-31-7Z" fill="url(#fleece)"/>
+        <path d="M-20-10Q-23-23-10-22C-1-22 1-13-6-12Q-12-12-10-16M19-10q7-7 1-12" stroke="#e0a772" fill="none" stroke-width="1.55"/>
+        <g fill="#43201a" stroke="none">
+          <g id="lamb-eyes">
+            <ellipse cx="-17" cy="5" rx="4.4" ry="5.6"/><ellipse cx="14" cy="5" rx="4.4" ry="5.6"/>
+            <circle cx="-16" cy="3" r="1.6" fill="white"/><circle cx="15" cy="3" r="1.6" fill="white"/>
+          </g>
+          <path id="lamb-lids" d="M-22.5 6.2q5.5-4.8 11 0M8.5 6.2q5.5-4.8 11 0" fill="none" stroke="#43201a" stroke-width="2.6" opacity="0"/>
+          <path d="M-5 9q3-2 7 0-3 6-7 0" fill="#8f4228"/>
+        </g>
+        <path d="M-6 14Q-1 26 4 14" fill="#ff6c69" stroke="#592120" stroke-width="1.6"/>
+        <path d="M-8 13q4 4 6.5-2Q1 17 5 13" fill="none" stroke="#592120" stroke-width="1.8"/>
+      </g>
+    </g>
+    <g id="foreleg" stroke-linejoin="round" stroke-linecap="round" stroke="#844221" stroke-width="1.7">
+      <path d="M-31 21C-39 27-37 38-30 41Q-22 47-14 39C-11 33-14 27-18 25Z" fill="url(#fleece)"/>
+      <path d="M-30 30q2-4 8-3" fill="none" stroke="#fffdf2" stroke-width="3"/>
+      <path d="M-32 36Q-24 31-16 36C-11 43-16 48-22 47L-24 43L-26 47Q-35 47-32 36Z" fill="#844325"/>
+      <path d="M-30 37q2-2 5-1" stroke="#d48657" fill="none" stroke-width="1.8"/>
+    </g>
+    <g id="cuddle" stroke-linecap="round" stroke-linejoin="round" stroke="#844221" stroke-width="1.7">
+      <path d="M-32 36C-36 13 30 7 33 36Z" fill="url(#vermilion)"/>
+      <path d="M18 24q16-11 25 3l-8 1 4 6q-9-1-21-10" fill="#ec2914"/>
+      <path d="M-22 32Q0 38 22 32" fill="none" stroke="#ffdc65"/>
+      <use href="#lamb"/>
+      <use href="#foreleg"/><use href="#foreleg" transform="scale(-1 1)"/>
+    </g>
+    <g id="cracker">
+      <rect x="-1.54" y="0" width="3.08" height="6.45" rx=".56" fill="url(#vermilion)" stroke="#a9271a" stroke-width=".42"/>
+      <path d="M-1.4 1h2.8M-1.4 5.3h2.8" stroke="url(#foil)" stroke-width=".86"/>
+      <path d="M-.72 2v2.1" stroke="#ff8a58" stroke-width=".62" stroke-linecap="round"/>
+      <ellipse cy="6.14" rx="1.46" ry=".54" fill="#93251c" stroke="#fda639" stroke-width=".36"/>
+    </g>
+    <g id="cracker-pair">
+      <use href="#cracker" transform="translate(-.38 0) rotate(38)"/>
+      <use href="#cracker" transform="translate(.38 .58) rotate(-38)"/>
+    </g>
+    <g id="coin" stroke="#ca6d15" stroke-width=".7">
+      <circle r="3.8" fill="url(#foil)"/>
+      <circle r="2.8" stroke="#ed9a21" fill="none" stroke-width=".55"/>
+      <rect x="-1.15" y="-1.15" width="2.3" height="2.3" rx=".3" fill="#c2541a" stroke="none"/>
+      <path d="M-2.9-1Q-2.3-3-.5-3" fill="none" stroke="#fffcdc"/>
+    </g>
+    <radialGradient id="silk" cy=".57" r=".62">
+      <stop stop-color="#ffaf39"/><stop offset=".46" stop-color="#ff5126"/>
+      <stop offset=".81" stop-color="#d81923"/><stop offset="1" stop-color="#951128"/>
+    </radialGradient>
+    <g id="silk-lamp" stroke-linecap="round" stroke-width=".65">
+      <path d="M0 0v4" stroke="#b5681e"/>
+      <ellipse cy="7.6" rx="7.6" ry="5.8" fill="url(#silk)" stroke="#b31a21"/>
+      <path d="M-2 2.2c-5 2.6-5 8.2 0 10.8M2 2.2c5 2.6 5 8.2 0 10.8M0 2.2V13" fill="none" stroke="#ffc257"/>
+      <path d="M-5.8 5.1q.7-1.4 2.2-1.8" stroke="#ffdb8e" fill="none"/>
+      <path d="M-3 1.5h6V3h-6zM-3 12h6v1.6h-6z" fill="url(#foil)" stroke="#bd6916"/>
+      <circle r="1" cy="-.2" fill="#db3720"/>
+    </g>
+    <g id="fringe" stroke-linecap="round">
+      <path d="M0 0v5.7m-1.2-3.3-.4 2.6m2.8-2.6.4 2.6" stroke="#ec5122" stroke-width=".85"/>
+      <circle cy="1.4" r="1.15" fill="#ffcf4b" stroke="#c47c16" stroke-width=".5"/>
+    </g>
+    <g id="lamp" transform="translate(0 -21) scale(2.75)">
+      <use href="#silk-lamp"/><use href="#fringe" y="13.5"/>
+    </g>
+    <g id="plum">
+      <path d="M0-1C-9-10 9-10 0-1C6-12 14 4 1 0C14 3 2 13 0 1C-2 13-14 3-1 0C-13 4-7-12 0-1" fill="currentColor"/>
+      <circle r="2.3" fill="#ffce56"/><circle r=".72" fill="#9e2310"/>
+    </g>
+    <g id="cloud" stroke="currentColor" fill="none" stroke-width="1.1" stroke-linecap="round">
+      <path d="M0 5H10C9-1 16-4 20-2Q25-11 32-5Q37 2 31 4Q24 6 26 0Q27-3 30 0M8 9H36M31 5H43M34 0Q40-3 42 1H49"/>
+    </g>
+    <g id="spark-lamb">
+        <g transform="scale(.66)" stroke="#783624" stroke-width="1.03" stroke-linejoin="round" stroke-linecap="round">
+          <g id="spark-ear">
+            <path d="M9-2.8C15.3-3 18.7 3.8 15.1 6.1Q11.5 7.9 9.1 2.6Z" fill="#fff0d3"/>
+            <path d="M11-.6C14.4-.4 16.3 3 14.4 4.6Q12.5 5.6 11 2Z" fill="#ff98a2" stroke="none"/>
+            <path d="M6.4-6.2C10.1-13.7 18.8-6.1 13.2-1.7C10.7.6 8.3-3.1 11.6-4Q13-4.5 12.6-2.9C14.5-4.3 11.5-8 9.5-4.1Z" fill="url(#wheat)"/>
+            <path d="M10.3-8.6l.2 1.9M13.1-7.5l-1.2 1.3M14.4-5.1L13-5" fill="none" stroke="#b95c2d" stroke-width=".61"/>
+          </g>
+          <use href="#spark-ear" transform="scale(-1 1)"/>
+          <path d="M-10.3-4.8Q-13.7-3.4-11.6.1Q-14.3 4.4-10.3 5.7Q-9.3 10.1-5.3 9.4Q-2.7 12.8 0 10.9Q3.3 12.4 5.3 9.4Q10.1 9.7 10.3 5.7Q14.3 4.4 11.6.1Q13.7-3.4 10.3-4.8Z" fill="url(#fleece)"/>
+          <path d="M-9.2 2.8C-9.7-7.7 9.7-7.7 9.2 2.8C9.5 10.8-9.5 10.8-9.2 2.8Z" fill="#ffe5cd" stroke="#d68c69" stroke-width=".55"/>
+          <path d="M-10.4-.8C-13.2-1.8-13.2-6.3-9.4-6.9Q-8.7-10.9-4.3-9.5Q-1.3-13 2.6-10.3Q7.3-11.4 8.3-8C14-7.5 13.3-1.3 9.2-1.1Q6.8-.4 5.1-2Q1.6 0-.1-2Q-3 .2-5.6-1.9Q-7.9.2-10.4-.8Z" fill="url(#fleece)"/>
+          <path d="M-6.3-4.9C-5.4-9.1 1.5-8.7.3-5.3C-.5-3.1-4.1-4.1-3.1-5.8" stroke="#d99361" fill="none" stroke-width=".72"/>
+          <g stroke="none" fill="#ff8792">
+            <ellipse cx="-6.5" cy="4.6" rx="2.68" ry="1.48"/><ellipse cx="6.5" cy="4.6" rx="2.68" ry="1.48"/>
+            <path d="M-7.3 4.1l-.5 1M-6.2 4l-.5 1M6.6 4l-.5 1M7.8 4.1l-.5 1" stroke="#ffe0cf" stroke-width=".47"/>
+          </g>
+          <g id="spark-eyes" fill="#381527" stroke="none">
+            <path d="M-5.2 1.1Q-6.7 .9-7.4-.6Q-7.2 1.9-5.2 2.4M5.2 1.1Q6.7 .9 7.4-.6Q7.2 1.9 5.2 2.4"/>
+            <ellipse cx="-4.45" cy="1.92" rx="1.91" ry="2.27"/><ellipse cx="4.45" cy="1.92" rx="1.91" ry="2.27"/>
+            <circle cx="-4.98" cy="1.17" r=".75" fill="#fff"/><circle cx="3.92" cy="1.17" r=".75" fill="#fff"/>
+            <circle cx="-3.88" cy="2.92" r=".38" fill="#ffc2b5"/><circle cx="5.02" cy="2.92" r=".38" fill="#ffc2b5"/>
+          </g>
+          <path id="spark-lids" d="M-6.7 2.7Q-4.45-.4-2.5 2.5M2.5 2.5Q4.45-.4 6.7 2.7M-6.1 2.2L-7.4 1.6M6.1 2.2L7.4 1.6" stroke="#481d27" stroke-width="1.04" fill="none" opacity="0"/>
+          <path d="M0 3.9C-2.4 2.6-.96 1.8 0 2.6C.96 1.8 2.4 2.6 0 3.9" fill="#ae4745" stroke="none"/>
+          <path d="M-1.55 4.7Q0 8.8 1.55 4.7" fill="#fc6c7d" stroke-width=".6"/>
+          <path d="M-2 4.35Q-.9 5.5 0 3.7Q.9 5.5 2 4.35" fill="none" stroke-width=".72"/>
+          <g transform="translate(8.35 -7.15) rotate(21) scale(1.17)" stroke="#9b1a29" stroke-width=".73">
+            <path d="M0-.7Q2.5 2.1 7 2.7L5.1 4.3 5.4 6.5Q1.4 5.3 0 1Q-1.7 4.3-6.2 4.5L-5.2 2.4-6.4 1.2Z" fill="#cb142c"/>
+            <path d="M0 0C-4.1-3.8-7.6-4.1-7.2 1.9Q-7.1 5.7 0 1C6.7 5.7 7.2 3.9 7.5.4Q7.9-6.3 0 0Z" fill="#ec1834"/>
+            <path d="M-6-.1Q-5.8-2.5-2.3-.3M2.6-.2Q6.7-3.1 6.3.3" stroke="#ff9f8f" stroke-width=".83" fill="none"/>
+            <path d="M-1 .9l-3.3.6M1 .9l3.3.9" stroke="#ae142f" fill="none"/>
+            <use href="#plum" transform="translate(0 .35) scale(.42)" color="#fff7dd" stroke="#9c2720" stroke-width="1.2"/>
+          </g>
+        </g>
+    </g>
+    <linearGradient id="enamel" x1="0" y1=".23" x2="1" y2=".61">
+      <stop style="stop-color:light-dark(#ffe2d1,#682923)"/><stop offset=".24" style="stop-color:light-dark(#fff1df,#48221e)"/>
+      <stop offset=".48" style="stop-color:light-dark(#fffcf2,#391d19)"/><stop offset=".74" style="stop-color:light-dark(#fff0c8,#53271c)"/>
+      <stop offset="1" style="stop-color:light-dark(#ffdc95,#79401c)"/>
+    </linearGradient>
+    <linearGradient id="lacquer" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#cf3819"/><stop offset=".17" stop-color="#f26d37"/>
+      <stop offset=".45" stop-color="#efa743"/><stop offset=".68" stop-color="#d89028"/>
+      <stop offset=".87" stop-color="#ffb52f"/><stop offset="1" stop-color="#dc7d17"/>
+    </linearGradient>
+    <linearGradient id="piping" x1="0" y1="0" x2="1" y2=".08">
+      <stop stop-color="#ffbc62"/><stop offset=".28" stop-color="#ffd88b"/>
+      <stop offset=".52" stop-color="#fff4cf"/><stop offset=".83" stop-color="#ffce60"/>
+      <stop offset="1" stop-color="#fff3a4"/>
+    </linearGradient>
+    <linearGradient id="ink-year" x1=".38" y1="0" x2=".57" y2="1">
+      <stop stop-color="#ff7030"/><stop offset=".38" stop-color="#f43519"/>
+      <stop offset=".82" stop-color="#c7191b"/><stop offset="1" stop-color="#ad121e"/>
+    </linearGradient>
+    <linearGradient id="trim-year" x1=".35" y1="0" x2=".55" y2="1">
+      <stop stop-color="#ffb232"/><stop offset=".45" stop-color="#ffe697"/><stop offset="1" stop-color="#ffab23"/>
+    </linearGradient>
+    <path id="packet-two" d="M6 19C-2 11 11-1 25 0C39 .6 46 11 39 21C34 29 20 31 10 39C22 35 33 46 43 36C40 52 32 52 21 49C11 46 7 48 3 51Q-2 49 0 44C5 35 22 27 26 18C34 4 20 1 14 11C22 12 17 26 6 19Z"/>
+    <path id="packet-zero" fill-rule="evenodd" d="M26 0C42 0 46 16 41 31C36 46 26 54 13 51C1 49-3 36 2 21C6 9 14 0 26 0ZM27 5C22 5 17 14 14 25C10 38 11 46 16 46C21 46 26 37 29 25C32 14 32 5 27 5Z"/>
+    <path id="packet-seven" d="M0 13Q2-3 17 1C30 5 40 4 46 0Q51 2 49 7C38 16 26 37 26 52Q21 58 12 54C8 52 10 47 12 43Q20 25 36 13C26 17 12 10 7 14Q2 20 0 13Z"/>
+    <g id="packet-numerals" fill="url(#ink-year)" stroke-linejoin="round" paint-order="stroke fill">
+      <use href="#packet-two" transform="translate(10 22) rotate(-6 22 25)"/>
+      <use href="#packet-zero" transform="translate(55 14) rotate(-3 20 25)"/>
+      <use href="#packet-two" transform="translate(99 10) scale(.97 1)"/>
+      <use href="#packet-seven" transform="translate(144 9) rotate(5 24 24)"/>
+    </g>
+    <g id="packet-year-art">
+      <path d="M21 84Q42 70 100 67C138 64 162 76 193 53C168 81 125 70 92 73Q45 75 21 84" fill="url(#trim-year)"/>
+      <path d="M43 84Q91 71 133 76Q76 78 43 84" fill="#e8431b"/>
+      <use href="#packet-numerals" stroke="url(#trim-year)" stroke-width="4.2" transform="translate(0 1.2)"/>
+      <use href="#packet-numerals" stroke="none"/>
+      <path d="M16 32q6-8 14-7M66 30q4-8 11-11M108 19q5-6 13-6M150 15q4-5 14-2" fill="none" stroke="#ffb168" stroke-width="2" stroke-linecap="round"/>
+      <use href="#shine" transform="translate(45 12) rotate(12) scale(9.8)" fill="#ffaf19"/>
+      <use href="#shine" transform="translate(190 38) rotate(-8) scale(12.3)" fill="#ffac15"/>
+      <circle cx="200" cy="25" r="3.4" fill="#f65122"/>
+      <circle cx="34" cy="7" r="2.5" fill="#ee5122"/>
+    </g>
+    <rect id="speech" x=".85" y=".85" width="161.48" height="24.3" rx="12.15"/>
+    <clipPath id="inside"><use href="#speech"/></clipPath>
+    <linearGradient id="packet-paint" x1="0" y1="0" x2=".76" y2=".96">
+      <stop stop-color="#ff7751"/><stop offset=".43" stop-color="#fd3f28"/><stop offset="1" stop-color="#c91e12"/>
+    </linearGradient>
+  </defs>
+</svg>
+<div class="backdrop" aria-hidden="true" hidden></div>
+<svg class="gilt" aria-hidden="true">
+  <use href="#speech" stroke="url(#lacquer)" stroke-width="2.42" stroke-linejoin="round" fill="url(#enamel)" paint-order="stroke fill"/>
+  <use href="#speech" stroke="url(#piping)" stroke-width="1.25" stroke-linejoin="round" fill="none" clip-path="url(#inside)"/>
+</svg>
+<svg class="rim" aria-hidden="true">
+  <use id="packet-year" href="#packet-year-art" transform="translate(-7 -22) scale(.25)"/>
+  <g id="red-envelope">
+    <g transform="translate(.25 11.5) rotate(-16)">
+      <rect x="-6.6" y="-8.35" width="13.2" height="16.7" rx="2.2" fill="url(#packet-paint)" stroke="#a91e10" stroke-width=".77"/>
+      <rect x="-5.6" y="-7.45" width="11.2" height="14.7" rx="1.65" fill="none" stroke="#ffb44b" stroke-width=".51"/>
+      <path d="M-6.1-5.55Q-6.3-8.1-4-8.1H4.2Q6-8 6.2-6V-5.1Q0 .1-6.1-5.1Z" fill="#e02d16"/>
+      <path d="M-6.1-5.4Q0-.24 6.1-5.4" fill="none" stroke="#ffe18a" stroke-width=".86"/>
+      <circle cy="-2.8" r="1.54" fill="url(#foil)" stroke="#d88218" stroke-width=".4"/>
+      <g transform="translate(0 3.05) scale(.394)" color="#ffe299"><use href="#plum"/></g>
+      <path d="M-4.3 4.8V6H-3m6 0h1.2V4.75" fill="none" stroke="#ffbe64" stroke-width=".57"/>
+    </g>
+    <use href="#shine" transform="translate(7.5 1.2) scale(2.9)" fill="#ffb92e"/>
+    <use href="#shine" transform="translate(-5 22) scale(1.95)" fill="#ffbc39"/>
+  </g>
+  <g id="charm">
+    <path d="M-10 0C-4.5-2.8 3-2.3 11-.4Q18.5 .2 20.8 3Q17 2 11 1.4Q0 .8-10 0" fill="#cb2618"/>
+    <path d="M-4-.2Q5-2 13 .58L9.5 1Z" fill="#ff952e"/>
+    <g class="firecracker-charm" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13.4 .2Q20.2 2.6 25.8 .55T32.6 .9" fill="none" stroke="#ae2811" stroke-width="1.1"/>
+      <path d="M15.4 .5Q20.2 1.8 25.8 .35T32 .75" fill="none" stroke="#ffbd4f" stroke-width=".49"/>
+      <g transform="translate(32.6 1.15)">
+        <g id="cracker-string" transform="rotate(-3) scale(.96)">
+          <path d="M0 0V20" fill="none" stroke="#b82c17" stroke-width=".96"/>
+          <use href="#cracker-pair" y="3.7"/>
+          <use href="#cracker-pair" y="9.2"/>
+          <use href="#cracker-pair" y="14.7"/>
+          <use href="#fringe" transform="translate(0 20.1) scale(.85)"/>
+        </g>
+        <path d="M-.25.2C-6.9-6.9-9.15 2.1-.25.2M.25.2C6.9-6.9 9.15 2.1.25.2" fill="none" stroke="#bd2512" stroke-width="1.34"/>
+        <path d="M-1-.85Q-4.6-4-5-.94M1-.85Q4.6-4 5-.94" fill="none" stroke="#ff7642" stroke-width=".54"/>
+        <path d="M0-2.48 2.36 0 0 2.48-2.36 0Z" fill="url(#foil)" stroke="#c76c16" stroke-width=".56"/>
+        <circle r=".88" fill="#de2716"/>
+      </g>
+    </g>
+    <use href="#shine" transform="translate(19 23.45) scale(2.8)" fill="#ffdf73" stroke="#f3a026" stroke-width=".12"/>
+  </g>
+</svg>
+<button class="goat-switch" type="button" id="lamp-toggle" role="switch" aria-checked="true" aria-controls="scene">
+  <svg aria-hidden="true" width="28" height="24" viewBox="0 0 28 24"><g class="unlit"><defs>
+    <radialGradient id="plainSilk" cx=".48" cy=".48" r=".59">
+      <stop stop-color="#fff7e8"/>
+      <stop offset=".42" stop-color="#f8ead4"/>
+      <stop offset=".78" stop-color="#ead0af"/>
+      <stop offset="1" stop-color="#c89d7a"/>
+    </radialGradient>
+
+  </defs>
+  <g transform="translate(11 13.4)" stroke-linejoin="round" stroke-linecap="round">
+
+    <path d="M-2.5-6.4C-3.8-12.1 3.8-12.1 2.5-6.4" stroke="#ab7551" stroke-width=".91" fill="none"/>
+    <path d="M-2.4-8 Q-1.8-10.7 .9-9.7" stroke="#cd9562" stroke-width=".5" fill="none"/>
+    <ellipse rx="8.85" ry="7.1" fill="url(#plainSilk)" stroke="#ab7551" stroke-width=".85"/>
+    <path d="M-2.77-6.35C-6.95-3-6.95 3-2.77 6.35 M2.77-6.35C6.95-3 6.95 3 2.77 6.35" stroke="#cd9562" stroke-width=".76" opacity=".9" fill="none"/>
+    <path d="M-6.9-2.45 Q-6.1-3.93-4.89-4.57" fill="none" stroke="#fff7dc" stroke-width=".8"/>
+    <rect x="-3.55" y="-7.61" width="7.1" height="1.73" rx=".64" fill="#e0b078" stroke="#ab7551" stroke-width=".64"/>
+    <rect x="-3.55" y="5.98" width="7.1" height="1.7" rx=".62" fill="#e0b078" stroke="#ab7551" stroke-width=".64"/>
+    <path d="M-2.5 7.7H2.5L3 9.5H-3Z" fill="#ae7953" stroke="#ab7551" stroke-width=".65"/>
+    <rect x="-4.7" y="9.1" width="9.4" height="1.16" rx=".55" fill="#e0b078" stroke="#ab7551" stroke-width=".5"/>
+  </g></g><g class="lit"><defs>
+    <radialGradient id="litSilk" cx=".48" cy=".48" r=".59">
+      <stop stop-color="#fff4ae"/>
+      <stop offset=".42" stop-color="#ff9533"/>
+      <stop offset=".78" stop-color="#f23617"/>
+      <stop offset="1" stop-color="#ba1622"/>
+    </radialGradient>
+    <radialGradient id="lampLight"><stop stop-color="#ff9b1e" stop-opacity=".6"/><stop offset=".56" stop-color="#ffbb1d" stop-opacity=".22"/><stop offset="1" stop-color="#ffc437" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g transform="translate(11 13.4)" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse rx="15" ry="13" fill="url(#lampLight)"/>
+    <path d="M-2.5-6.4C-3.8-12.1 3.8-12.1 2.5-6.4" stroke="#9c3213" stroke-width=".91" fill="none"/>
+    <path d="M-2.4-8 Q-1.8-10.7 .9-9.7" stroke="#ffdb67" stroke-width=".5" fill="none"/>
+    <ellipse rx="8.85" ry="7.1" fill="url(#litSilk)" stroke="#9c3213" stroke-width=".85"/>
+    <path d="M-2.77-6.35C-6.95-3-6.95 3-2.77 6.35 M2.77-6.35C6.95-3 6.95 3 2.77 6.35" stroke="#ffdb67" stroke-width=".76" opacity=".9" fill="none"/>
+    <path d="M-6.9-2.45 Q-6.1-3.93-4.89-4.57" fill="none" stroke="#fff7dc" stroke-width=".8"/>
+    <rect x="-3.55" y="-7.61" width="7.1" height="1.73" rx=".64" fill="url(#foil)" stroke="#9c3213" stroke-width=".64"/>
+    <rect x="-3.55" y="5.98" width="7.1" height="1.7" rx=".62" fill="url(#foil)" stroke="#9c3213" stroke-width=".64"/>
+    <path d="M-2.5 7.7H2.5L3 9.5H-3Z" fill="#cc391c" stroke="#9c3213" stroke-width=".65"/>
+    <rect x="-4.7" y="9.1" width="9.4" height="1.16" rx=".55" fill="url(#foil)" stroke="#9c3213" stroke-width=".5"/>
+  </g></g></svg>
+</button>
+<svg class="hug" aria-hidden="true" viewBox="-65 -47 130 100"><use href="#cuddle"/></svg>
+  <div class="stage">
+    <svg id="scene" aria-hidden="true"><defs><clipPath id="bounds"><rect id="area" height="26"/></clipPath></defs>
+      <linearGradient id="wind" x1="0" y1="0" x2="1" y2="0">
+        <stop stop-color="var(--wind)" stop-opacity="0"/><stop offset=".19" stop-color="var(--wind)"/>
+        <stop offset=".65" stop-color="var(--cloud)"/><stop offset="1" stop-color="var(--cloud)" stop-opacity="0"/>
+      </linearGradient>
+      <defs id="scene-palette"></defs>
+      <g id="vignette" clip-path="url(#bounds)"></g>
+      <g id="art" opacity="0" clip-path="url(#bounds)">
+        <g id="parade">
+          <g id="packet">
+            <g id="envelope" stroke-linejoin="round" stroke-width=".7">
+              <rect x="-5.8" y="-7" width="11.6" height="14" rx="1.55" fill="#b12221" stroke="#a2261d"/>
+              <path id="lining" d="M-5.7 0Q0 10 5.7 0Z" fill="#dd411e" stroke="#ffc95b"/>
+              <use id="prize" href="#coin"/>
+              <path d="M-5.8-6Q0-.1 5.8-6V5.6q0 1.4-1.4 1.4h-8.8q-1.4 0-1.4-1.4Z" fill="url(#vermilion)" stroke="#b12221"/>
+              <path d="M-5.5-5.8Q0 0 5.5-5.8M-4.4 3.4v2H-2m4 0h2.4v-2" fill="none" stroke="#ffc560"/>
+              <use href="#plum" transform="translate(0 1.45) scale(.36)" color="#ffe586"/>
+              <g id="flap">
+                <path d="M-5.7 0Q0 10 5.7 0q0-1-1.4-1h-8.6q-1.4 0-1.4 1" fill="url(#vermilion)" stroke="#ffc75d"/>
+                <circle cy="4.4" r="1.55" fill="url(#foil)" stroke="#c37116"/>
+              </g>
+            </g>
+            <g id="spares">
+              <use id="chaser" href="#coin"/>
+              <use id="petal" href="#plum" color="var(--hot)"/>
+            </g>
+          </g>
+          <g id="lanterns">
+            <g id="garland">
+              <path d="M-27-10Q0-4 27-10" fill="none" stroke="var(--gold)" stroke-width=".75"/>
+              <use href="#plum" transform="translate(-24 -9) scale(.42)" color="var(--hot)"/>
+              <use href="#plum" transform="translate(24 -9) scale(.37)" color="var(--hot)"/>
+              <use href="#shine" transform="translate(0 -4) scale(2.55)" fill="var(--gold)"/>
+              <g id="little-lamp"><use href="#silk-lamp"/><use id="little-tail" href="#fringe"/></g>
+            </g>
+            <g id="lead-lamp"><use href="#silk-lamp"/><use id="lead-tail" href="#fringe"/></g>
+          </g>
+          <g id="greeting"></g>
+          <g id="dust" fill="var(--gold)">
+            <use href="#shine"/><use href="#shine"/><use href="#shine"/><use href="#shine"/>
+          </g>
+        </g>
+      </g>
+    </svg>
+    <span class="mark" aria-hidden="true"><svg viewBox="-13 -13 26 26"><use href="#spark-lamb"/></svg></span>
+    <button class="mark" type="button"><svg viewBox="-13 -13 26 26" aria-hidden="true"><use href="#spark-lamb"/></svg></button>
+  </div>

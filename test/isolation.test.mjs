@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { filterCatalog } from '../dist/isolation.js'
 import { clientCleanup } from '../dist/scoped-client.js'
-import { hostSnapshot } from '../dist/policy.js'
+import { ambiguousNamespace, hostSnapshot } from '../dist/policy.js'
 import { formatServices } from '../dist/activation.js'
 
 const hidden = new Set(['shared'])
@@ -53,6 +53,16 @@ test('track replacement identity, inactive names and ambiguous prefixes without 
   assert.ok(!current([shared, server('absent')]))
   assert.ok(!current([shared, server('shared__conflict')]))
   assert.ok(!current([]))
+})
+
+test('reject only ambiguous server namespaces and identify an unapplied disable', () => {
+  const host = [{ name: 'shared__peer', configured: true }, { name: 'extra__peer', configured: false }]
+  assert.ok(ambiguousNamespace('bad__name', []))
+  assert.ok(ambiguousNamespace('shared', host))
+  assert.ok(!ambiguousNamespace('share', host))
+  assert.ok(!ambiguousNamespace('extra', host))
+  const services = new Map([['shared', { state: 'fallback', disableFailed: true }]])
+  assert.match(formatServices(services, ['shared']), /shared  fallback \(disable not applied, inherits Host settings\)/)
 })
 
 test('the report reflects current inheritance without overriding project rows', () => {

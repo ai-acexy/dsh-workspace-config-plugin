@@ -27,10 +27,18 @@ function identity(stat: Stats) {
   return [stat.dev, stat.ino, stat.ctimeMs, stat.size].join(':')
 }
 
-export function unchanged(launch: LaunchPlan): boolean {
+export function unchanged(plan: LaunchPlan | readonly LaunchPlan[]): boolean {
+  // Several servers can use the same runtime or script. Share one stat per
+  // path in this synchronous check only, never across calls or async work.
+  const seen = new Map<string, string>()
+  function matches(path: string, expected: string) {
+    if (!seen.has(path)) seen.set(path, identity(statSync(path)))
+    return seen.get(path) === expected
+  }
   try {
-    return identity(statSync(launch.executable)) === launch.identity &&
-      [launch.npx, launch.script].every(file => !file || identity(statSync(file.path)) === file.identity)
+    const launches = 'executable' in plan ? [plan] : plan
+    return launches.every(launch => matches(launch.executable, launch.identity) &&
+      [launch.npx, launch.script].every(file => !file || matches(file.path, file.identity)))
   } catch {
     return false
   }

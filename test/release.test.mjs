@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { evaluatePluginCompatibility } from '@deepseek-ai/dsh-app-boot'
+import { evaluatePluginCompatibility, readPluginMeta } from '@deepseek-ai/dsh-app-boot'
+import { detailImage, languageChain, localFiles, readPackageDocument } from '@deepseek-ai/dsh-plugin-detail'
 import { checkFiles, checkVersion, registryState } from '../.github/scripts/release.mjs'
 
 const manifest = JSON.parse(readFileSync('package.json', 'utf8'))
 const pkg = { version: '0.4.10', integrity: 'sha512-example' }
+
+test('the installed DSH development versions match the manifest and lockfile', () => {
+  const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'))
+  for (const name of ['@deepseek-ai/dsh', '@deepseek-ai/dsh-llm']) {
+    const path = 'node_modules/' + name
+    const version = manifest.devDependencies[name]
+    assert.equal(lock.packages[path].version, version, name + ' lockfile mismatch')
+    assert.equal(JSON.parse(readFileSync(path + '/package.json', 'utf8')).version, version,
+      name + ' installation differs from the lockfile. Run npm ci.')
+  }
+})
 
 function metadata(latest, integrity) {
   return {
@@ -56,15 +68,48 @@ test('release checks keep the exact development pin inside the advertised DSH ra
   }
 })
 
-test('require the Web entry and model sync module and reject unintended archive files', () => {
-  const files = ['package.json', 'cordis.patch.yml', 'client.js', 'dist/index.js', 'dist/index.d.ts',
+const detailFiles = ['en', 'zh'].flatMap(lang => [
+  `locale/${lang}.json`, `assets/overview/overview-${lang}.md`,
+  `assets/overview/workspace-mcp-${lang}.jpg`, `assets/overview/workspace-tools-${lang}.jpg`,
+  `assets/overview/workspace-mention-${lang}.jpg`, `assets/overview/workspace-retry-${lang}.jpg`,
+])
+
+test('DSH resolves the plugin icon, localized overview and package-local screenshots', async () => {
+  const meta = readPluginMeta(manifest.name, import.meta.url)
+  assert.equal(meta.error, undefined)
+  assert.match(meta.icon, /^data:image\/png;base64,/)
+  const files = localFiles(process.cwd(), manifest.version)
+  const signal = AbortSignal.timeout(5000)
+  for (const [request, lang] of [['zh-CN', 'zh'], ['en-US', 'en'], ['fr', 'en']]) {
+    const locale = JSON.parse(readFileSync(`locale/${lang}.json`, 'utf8')).meta
+    assert.ok(locale.title && locale.description)
+    assert.equal(meta.title[lang], locale.title)
+    assert.equal(meta.description[lang], locale.description)
+    const doc = await readPackageDocument(files, '', languageChain(request), 1048576, signal)
+    assert.equal(doc.origin, 'locale')
+    assert.equal(doc.path, `assets/overview/overview-${lang}.md`)
+    const images = Array.from(doc.markdown.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g), match => {
+      const image = detailImage(doc.path, match[1])
+      assert.equal(image?.mediaType, 'image/jpeg', match[1])
+      assert.equal(readFileSync(image.path).readUInt16BE(0), 0xffd8)
+      return image.path
+    })
+    assert.deepEqual(images.sort(), detailFiles.filter(path => path.endsWith(`-${lang}.jpg`)).sort())
+  }
+})
+
+test('require runtime and localized detail files and reject unintended archive files', () => {
+  const files = ['package.json', 'cordis.patch.yml', 'dist/client.js', 'dist/index.js', 'dist/index.d.ts',
+    'dist/them/index.js', 'dist/them/index.d.ts',
     'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
-    'dist/config.js', 'dist/config.d.ts'].map(path => 'package/' + path)
+    'dist/config.js', 'dist/config.d.ts', ...detailFiles].map(path => 'package/' + path)
   checkFiles(files)
-  for (const file of ['package/client.js', 'package/dist/model-sync.js', 'package/dist/model-sync.d.ts']) {
+  for (const file of ['package/dist/client.js', 'package/dist/them/index.js', 'package/dist/them/index.d.ts',
+    'package/dist/model-sync.js', 'package/dist/model-sync.d.ts', ...detailFiles.map(path => 'package/' + path)]) {
     assert.throws(() => checkFiles(files.filter(path => path !== file)), /Missing/)
   }
-  for (const file of ['package/extra.js', 'package/test/web.mjs', 'package/dist/index.js.map']) {
+  for (const file of ['package/extra.js', 'package/test/web.mjs', 'package/dist/index.js.map',
+    'package/assets/install/package-en.jpg', 'package/assets/overview/workspace-draft-en.jpg', 'package/locale/draft.json']) {
     assert.throws(() => checkFiles([...files, file]))
   }
 })
