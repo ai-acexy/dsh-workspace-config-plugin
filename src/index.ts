@@ -552,7 +552,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     return entry.task
   }
 
-  async function inspect(agent: Agent, entry: Observation): Promise<Inspection> {
+  async function inspect(agent: Agent, entry: Observation, fresh: () => boolean): Promise<Inspection> {
     const { header } = agent.session
     if (header.origin === 'subagent' || header.origin === 'side' || header.delegationDepth) return inspection('ineligible')
     const owner = resolveOwner(agent)
@@ -561,13 +561,23 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (profile?.home === join(owner.root, '.dsh')) return inspection('host-home')
     const policy = agent.ctx.get('execHostPolicy')
     if (policy && policy.currentHost(agent.session).kind !== 'local') return inspection('remote')
-    if (await realpath(owner.root) !== owner.root || !current(agent, entry)) return inspection('stale')
+    if (await realpath(owner.root) !== owner.root || !fresh()) return inspection('stale')
     await saves.get(owner.root)
-    const { servers, revision, model, issues } = await readSnapshot(owner.root)
-    if (!current(agent, entry)) return inspection('stale')
+    const snapshot = await readSnapshot(owner.root)
+    if (!fresh()) return inspection('stale')
     const latest = resolveOwner(agent)
     if (latest?.id !== owner.id || latest.environment !== owner.environment || latest.root !== owner.root) return inspection('stale')
-    if (entry.active && entry.snapshot?.revision !== revision && !entry.active.valid()) await entry.active.suspend()
+    const { servers, revision, model, issues } = snapshot
+    if (entry.active && entry.snapshot?.revision !== revision && !entry.active.valid()) {
+      await entry.active.suspend()
+      if (!fresh()) return inspection('stale')
+    }
+    // A replacement can land after the read or during cleanup. Reinspect it
+    // before dropping masks or starting automatic maintenance on an old plan.
+    if (revision !== 'missing' && !snapshot.unchanged()) {
+      entry.dirty = true
+      return inspection('stale')
+    }
     const inherited = new Set(servers.length || issues
       ? ctx.mcpManager.list().filter(server => server.configured).map(server => server.name) : [])
     const actions = planServers(servers, inherited)
@@ -598,9 +608,14 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (!entry.task) entry.outcome = undefined
           await entry.active.suspend()
         }
-        const state = await inspect(agent, entry).catch(inspectionError)
+        // A reload replaces the inspection object even when the summary is unchanged.
+        // An older read must not suspend, release or overwrite the newer plan.
+        const previous = entry.state
+        const fresh = () => entry.state === previous && current(agent, entry)
+        const state = await inspect(agent, entry, fresh).catch(inspectionError)
+        if (!fresh()) continue
         if (state.kind === 'inspection-failed' && entry.active) await entry.active.suspend()
-        if (!current(agent, entry) || entry.dirty || state.text === entry.state?.text) continue
+        if (!fresh() || entry.dirty || state.text === entry.state?.text) continue
         entry.state = state
         trace(state.text, entry.id)
         if (state.kind === 'inspection-failed') ctx.logger.warn('Workspace inspection failed. Check /workspace.')
