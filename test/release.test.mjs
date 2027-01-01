@@ -68,11 +68,13 @@ test('release checks keep the exact development pin inside the advertised DSH ra
 })
 
 test('require the Web entry and model sync module and reject unintended archive files', () => {
-  const files = ['package.json', 'cordis.patch.yml', 'client.js', 'dist/index.js', 'dist/index.d.ts',
+  const files = ['package.json', 'cordis.patch.yml', 'dist/client.js', 'dist/index.js', 'dist/index.d.ts',
+    'dist/them/index.js', 'dist/them/index.d.ts',
     'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
     'dist/config.js', 'dist/config.d.ts'].map(path => 'package/' + path)
   checkFiles(files)
-  for (const file of ['package/client.js', 'package/dist/model-sync.js', 'package/dist/model-sync.d.ts']) {
+  for (const file of ['package/dist/client.js', 'package/dist/them/index.js', 'package/dist/them/index.d.ts',
+    'package/dist/model-sync.js', 'package/dist/model-sync.d.ts']) {
     assert.throws(() => checkFiles(files.filter(path => path !== file)), /Missing/)
   }
   for (const file of ['package/extra.js', 'package/test/web.mjs', 'package/dist/index.js.map']) {

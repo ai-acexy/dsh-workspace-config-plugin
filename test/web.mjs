@@ -62,7 +62,7 @@ if (process.argv.includes('--package')) {
     console.info('CHECK desktop-archive')
   } else {
     manifest.dependencies[plugin] = 'file:' + project
-    for (const name of ['dist', 'client.js', 'package.json', 'cordis.patch.yml']) {
+    for (const name of ['dist', 'package.json', 'cordis.patch.yml']) {
       await symlink(join(project, name), join(local, name))
     }
   }

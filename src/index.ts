@@ -21,6 +21,7 @@ import { registerWorkspaceRpc, type Operation, type WorkspacePreview, type Works
 import { PolicyError, resolveLaunch, unchanged, type ProgramRule } from './review.js'
 import type { ApprovedLaunch } from './scoped-client.js'
 import { approvalKey, fingerprint, TrustStore, type WorkspaceOwner } from './trust.js'
+import { ThemeSchedule } from './them/index.js'
 
 export const name = 'workspace-config'
 export const inject = [
@@ -127,6 +128,16 @@ export function apply(ctx: Context, config: Config = {}): void {
   let nextId = 0
   let sequence = 0
   let stopping = false
+  const themes = supported && profile.dir ? new ThemeSchedule(profile.dir, () => {
+    if (stopping) return
+    for (const [agent, entry] of live) refreshMenu(agent, entry)
+  }) : undefined
+
+  function workspaceHint() {
+    const action = themes?.action()
+    return action ? '[reload | ' + action + ']' : '[reload]'
+  }
+
   function trace(event: string, id = 0) {
     if (config.debug === true) console.info(`workspace-config seq=${++sequence} agent=${id} ${event}`)
   }
@@ -165,6 +176,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const phase = paused ? 'paused' : view?.phase ?? (entry.task ? 'starting' : 'blocked')
     return {
       workspaceId: owner?.id,
+      theme: owner ? themes?.panel() : undefined,
       paused,
       summary: status + detail + (entry.saveError ? '. ' + entry.saveError : ''),
       phase,
@@ -212,12 +224,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   // A scoped registration invalidates Web's command catalog without exposing the report in the menu.
   function refreshMenu(agent: Agent, entry: Observation) {
     if (!entry.commands || !current(agent, entry)) return
-    const signature = JSON.stringify(preview(agent))
+    const signature = JSON.stringify([workspaceHint(), preview(agent)])
     if (entry.menu?.signature === signature) return
     try {
       entry.menu?.dispose()
       entry.menu = undefined
-      const dispose = entry.commands.register(command)
+      const dispose = entry.commands.register({ ...command, input: { hint: workspaceHint() } })
       entry.menu = { signature, dispose }
     } catch {
       trace('menu-unavailable', entry.id)
@@ -625,6 +637,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.effect(() => async () => {
     stopping = true
+    themes?.dispose()
     const work = [...live.values()].flatMap(entry => [entry.pending, entry.preparing, release(entry)])
     for (const entry of live.values()) entry.detach?.()
     live.clear()
@@ -700,7 +713,16 @@ export function apply(ctx: Context, config: Config = {}): void {
           const result = await start(agent, entry, { action, signal })
           return result.kind === 'error' ? result : { kind: 'success', text: result.text + serviceReport(entry) }
         }
-        if (action) return { kind: 'error', text: 'Usage: /workspace [reload]' }
+        if (action) {
+          const toggle = /^them\s+(enable|disable|disabel)$/.exec(action)
+          if (toggle && themes && !signal?.aborted) {
+            const enable = toggle[1] === 'enable'
+            if (themes.setEnabled(enable)) {
+              return { kind: 'success', text: 'Workspace theme ' + (enable ? 'enabled.' : 'disabled.') }
+            }
+          }
+          return { kind: 'error', text: 'Usage: /workspace ' + workspaceHint() }
+        }
       } catch {
         return { kind: 'error', text: 'Workspace operation failed. Check status before continuing.' }
       }
@@ -712,12 +734,14 @@ export function apply(ctx: Context, config: Config = {}): void {
         : entry.outcome && entry.outcome !== status && !entry.active?.valid() ? entry.outcome : ''
       const retry = !entry.task && entry.active?.canRetry()
       const report = serviceReport(entry)
+      const themeAction = themes?.action()
       return {
         kind: 'success',
         text: 'Workspace settings: ' + [status, detail, entry.saveError,
           !entry.active && entry.state?.kind !== 'defaults' && 'Host defaults may apply',
           retry && 'Retry failed servers in the Workspace MCP panel',
-        ].filter(Boolean).map(part => String(part).replace(/\.$/, '')).join('. ') + report,
+        ].filter(Boolean).map(part => String(part).replace(/\.$/, '')).join('. ') + report +
+          (themeAction ? '\nTheme: /workspace ' + themeAction : ''),
       }
     },
   }

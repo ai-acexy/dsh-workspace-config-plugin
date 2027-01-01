@@ -240,12 +240,28 @@ export async function apply(ctx, { profileName }) {
       preview(c)?.includes('defaults'))
     const commands = ctx.commands.list(a.agent)
     assert.equal(commands.find(item => item.name === 'workspace')?.description, 'Workspace settings')
-    assert.equal(commands.find(item => item.name === 'workspace').input.hint, '[reload]')
+    const hint = () => ctx.commands.list(a.agent).find(item => item.name === 'workspace').input.hint
+    if (snapshot(a).theme) {
+      const active = snapshot(a).theme
+      assert.equal(hint(), '[reload | them disable]')
+      assert.equal(await command(a, 'workspace them disable'), 'Workspace theme disabled.')
+      assert.equal(hint(), '[reload | them enable]')
+      assert.equal(snapshot(a).theme, undefined)
+      assert.equal(snapshot(a2).theme, undefined)
+      assert.equal(snapshot(a).paused, false)
+      assert.equal(await command(a, 'workspace them enable'), 'Workspace theme enabled.')
+      assert.deepEqual(snapshot(a).theme, active)
+      assert.deepEqual(snapshot(a2).theme, active)
+      assert.equal(hint(), '[reload | them disable]')
+    } else {
+      assert.equal(hint(), '[reload]')
+      assert.equal(await command(a, 'workspace them enable', 'error'), 'Usage: /workspace [reload]')
+    }
     assert.ok(!commands.some(item => item.name === 'workspace-config'))
     for (const action of ['enable', 'disable', 'revoke', 'retry', 'retry shared']) {
       const { result } = await ctx.commands.execute(a.agent, '/workspace ' + action, [], signal)
       assert.equal(result.kind, 'error')
-      assert.equal(result.text, 'Usage: /workspace [reload]')
+      assert.equal(result.text, 'Usage: /workspace ' + hint())
     }
     assert.equal(snapshot(a).paused, false)
     assert.ok(snapshot(a).workspaceId)

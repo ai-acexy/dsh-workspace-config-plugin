@@ -29,7 +29,7 @@ function checkMetadata(manifest, tag) {
   assert.equal(manifest.publishConfig.access, 'public')
   assert.equal(manifest.publishConfig.registry, registry)
   assert.equal(manifest.repository.url, 'git+https://github.com/ai-acexy/dsh-workspace-config-plugin.git')
-  assert.equal(manifest.exports['./client'], './client.js')
+  assert.equal(manifest.exports['./client'], './dist/client.js')
   assert.equal(manifest.dsh.client.platform, 'web')
   assert.equal(manifest.dsh.bundle.patch, 'cordis.patch.yml')
   assert.ok(!manifest.private)
@@ -43,7 +43,8 @@ export function checkVersion(manifest, tag) {
 }
 
 export function checkFiles(list) {
-  const required = ['package.json', 'cordis.patch.yml', 'client.js', 'dist/index.js', 'dist/index.d.ts',
+  const required = ['package.json', 'cordis.patch.yml', 'dist/client.js', 'dist/index.js', 'dist/index.d.ts',
+    'dist/them/index.js', 'dist/them/index.d.ts',
     'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png']
   for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
   for (const entry of list) {

@@ -5,6 +5,15 @@ window.__ModuleLoader__.load({
     const { Tooltip } = require('@deepseek-ai/dsh-client-ui-primitives/client')
     const h = React.createElement
     const namespace = 'workspace-config'
+    const themes = /* Workspace themes */ {}
+
+    function Decoration({ theme, locale, hero }) {
+      const ref = React.useRef(null)
+      React.useLayoutEffect(() => themes.mount(ref.current, theme, locale, hero),
+        [theme.id, theme.endsAt, locale, hero])
+      return h('span', { ref, 'data-workspace-theme': theme.id,
+        style: { position: 'absolute', pointerEvents: 'none' } })
+    }
     return {
       inject: ['slots', 'locale', 'sessions', 'remote', 'inputTriggers', 'conversation', 'connection'],
       apply(ctx) {
@@ -342,6 +351,26 @@ window.__ModuleLoader__.load({
           .dsh-workspace-mcp .summary[aria-expanded=true] {
             border-color: color-mix(in srgb, var(--ink) 18%, transparent);
           }
+          .dsh-workspace-mcp .line:not([data-skin]) .summary[data-ready] {
+            position: relative; border-color: transparent;
+          }
+          .dsh-workspace-mcp .line:not([data-skin]) .summary[data-ready]::before {
+            content: ''; position: absolute; inset: -1px; padding: 1px;
+            pointer-events: none; border-radius: inherit;
+            background: linear-gradient(95deg,var(--edge) 56%,light-dark(#e4c78f,#89734e) 78%,light-dark(#eca336,#cd923b));
+            mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+            mask-composite: exclude;
+          }
+          .dsh-workspace-mcp .line[data-skin] { isolation: isolate; width: 100%; }
+          .dsh-workspace-mcp .line[data-skin] button.summary {
+            --muted: light-dark(#89501d,#ffd890);
+            color: light-dark(#62331f,#fff3d3);
+            background: transparent; border-color: transparent; box-shadow: none;
+          }
+          .dsh-workspace-mcp .line[data-skin] .summary .count {
+            background: linear-gradient(125deg,light-dark(#fffdf1b8,#732b27),light-dark(#ffffff6b,#4f251f));
+            box-shadow: inset 0 0 0 .56px #e7a04080;
+          }
           .dsh-workspace-mcp .count {
             color: var(--muted); font-size: 11px; line-height: 18px; padding: 0 6px;
             background: var(--hover); border-radius: 999px; corner-shape: round;
@@ -561,7 +590,7 @@ window.__ModuleLoader__.load({
             style: { color, background: loading ? 'transparent' : color } }, loading && spinner())
         }
 
-        function ServiceList({ workspaceSession, workspaceId, services, paused, starting, phase, review, t }) {
+        function ServiceList({ workspaceSession, workspaceId, services, paused, starting, phase, review, theme, hero, t }) {
           const [expanded, expand] = React.useState(!!review && !review.deferred)
           const [selected, select] = React.useState()
           const [pending, setPending] = React.useState()
@@ -693,10 +722,13 @@ window.__ModuleLoader__.load({
             onClick: () => operate(action),
           }, t(action))
           const hasServers = !paused && services.length > 0
+          const ready = phase === 'ready' && !paused && !busy && !review && total > 0 && connected === total
+          const decorate = ready && theme && themes.has?.(theme.id)
           return h('div', { className: 'dsh-workspace-mcp', style: { ...dock, '--panel-width': review ? '520px' : '400px' } },
             h('style', null, styles),
             h('div', { className: hasServers && expanded ? 'line toolbar' : 'line' },
               hasServers ? h('button', { type: 'button', className: 'summary', 'aria-expanded': expanded,
+                'data-ready': ready ? '' : undefined,
                 title: summaryTitle, 'aria-description': summaryTitle, 'aria-busy': starting,
                 'aria-label': t('group') + ' ' + count, onClick: () => expand(!expanded) },
               dot(summaryState, !expanded),
@@ -705,7 +737,8 @@ window.__ModuleLoader__.load({
                 : h('span', { className: 'settings' }, dot(phase), t('settings'),
                   h('span', { className: 'muted' }, label)),
               expanded && (failed > 1 || pending?.keepRetryAll) && retryButton(),
-              (!hasServers || expanded) && toggle),
+              (!hasServers || expanded) && toggle,
+              decorate && h(Decoration, { theme, locale: ctx.locale.getLocale().active, hero })),
             hasServers && expanded && (review ? authorization() : h('div', { className: 'panel' }, services.map(service))))
         }
 
@@ -782,7 +815,8 @@ window.__ModuleLoader__.load({
           return h(React.Fragment, { key: workspaceSession },
             warnings.length > 0 && h('div', { role: 'status', style: { ...dock, fontSize: 13 } },
               warnings.map(text => h('div', { key: text }, text))),
-            notice.workspaceId && h(ServiceList, { key: notice.review?.id ?? notice.workspaceId, ...notice, t }))
+            notice.workspaceId && h(ServiceList, { key: notice.review?.id ?? notice.workspaceId,
+              ...notice, theme: warnings.length ? undefined : notice.theme, hero: match?.hero, t }))
         }
 
         ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({

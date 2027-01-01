@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type { WorkspaceView } from './activation.js'
+import type { PanelTheme } from './them/index.js'
 
 export type Decision = 'once' | 'always' | 'later'
 export type Operation = 'retry' | 'enable' | 'disable' | Decision
@@ -20,6 +21,7 @@ export interface WorkspaceReview {
 }
 
 export interface WorkspacePreview extends WorkspaceView {
+  theme?: PanelTheme
   workspaceId?: string
   paused: boolean
   starting: boolean
@@ -50,6 +52,7 @@ export function registerWorkspaceRpc(ctx: Context, workspaceConfig: WorkspaceCon
           phase: view.phase, starting: view.starting, services: view.services,
           inspectionFailed: view.inspectionFailed, saveFailed: view.saveFailed,
           modelUnavailable: view.modelUnavailable,
+          ...(method === 'panel' && view.theme ? { theme: view.theme } : {}),
           // The mention menu only needs the catalog. Never send environment values or trust digests.
           review: method === 'panel' ? view.review : undefined,
         } : null }

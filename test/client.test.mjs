@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { campaigns } from '../dist/them/index.js'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-const script = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+const script = await readFile(new URL('../dist/client.js', import.meta.url), 'utf8')
 
 function setup() {
   let source
@@ -84,6 +85,32 @@ function setup() {
     language: value => { active = value },
   }
 }
+
+test('only healthy panels get a local renderer and the current locale', () => {
+  const h = setup()
+  const ready = { name: 'test', state: 'ready', tools: [] }
+  function decoration(data) {
+    const component = h.renderNotice({ phase: 'ready', services: [ready], ...data }).children.at(-1)
+    return component.type(component.props).children[1].children.at(-1)
+  }
+  assert.ok(!decoration({}))
+  assert.ok(!decoration({ theme: { id: 'constructor' } }))
+  for (const { id } of campaigns) {
+    const theme = { id, endsAt: Date.now() + 1000 }
+    for (const locale of Object.keys(h.messages)) {
+      h.language(locale)
+      const view = decoration({ theme })
+      assert.equal(view.props.locale, locale)
+      assert.equal(view.props.theme, theme)
+    }
+    for (const change of [
+      { phase: 'pending' }, { phase: 'degraded' }, { phase: 'blocked' }, { starting: true }, { paused: true },
+      { saveFailed: true }, { inspectionFailed: true }, { modelUnavailable: true }, { services: [] },
+      { services: [{ ...ready, disableFailed: true }] }, { services: [{ ...ready, state: 'disabled' }] },
+      { services: [{ ...ready, state: 'failed' }] },
+    ]) assert.ok(!decoration({ theme, ...change }))
+  }
+})
 
 test('the review lists exact arguments, shows all three choices and collapses after deferral', () => {
   const { language, panel, messages } = setup()

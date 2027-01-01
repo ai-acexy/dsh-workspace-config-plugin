@@ -21,10 +21,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./client": "./client.js",
+    "./client": "./dist/client.js",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "client.js", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
+  "files": ["dist", "cordis.patch.yml", "README.md", "README_zh.md", "assets/logo.png"],
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
     "dsh": "^0.4.0-rc.1"
@@ -40,7 +40,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node src/them/build.mjs",
     "check": "tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:web": "npm run build && node test/web.mjs",
