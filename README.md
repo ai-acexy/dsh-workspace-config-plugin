@@ -4,7 +4,7 @@
 
 <h1 align="center">DSH Workspace Config Plugin</h1>
 
-<p align="center">Give each <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> project its own model, reasoning level and MCP servers.</p>
+<p align="center">Manage MCP servers per <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> workspace. Start them on demand and keep unrelated tools out of context.</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/v/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="npm version"></a>
@@ -16,7 +16,7 @@
 <p align="center">
   <strong>English</strong> · <a href="README_zh.md">简体中文</a> &nbsp; | &nbsp;
   <a href="INSTALL.md">Installation guide</a> ·
-  <a href="#configure-project-mcp-servers">MCP examples</a> ·
+  <a href="#configure-project-mcp-servers">Configure MCP</a> ·
   <a href="#manage-workspace-mcp-permissions">Permissions</a>
 </p>
 
@@ -32,13 +32,25 @@
 
 ## Why use it?
 
-Use a reasoning model and code search in a codebase, then switch to a lighter model and a reference library in a documentation project. Web and Desktop read each project's choices from `.dsh/cordis.patch.yml` in its root. Anything you leave out inherits DSH defaults.
+Your backend needs database access. Your frontend only needs to read source files. When every MCP server is configured globally, even a frontend chat can receive database tool definitions and server instructions.
 
-| What gets in the way | What the plugin does |
+**Keep shared servers global and configure specialized servers per workspace.** Each project's `.dsh/cordis.patch.yml` controls which servers it inherits, replaces, disables or adds.
+
+| Goal | How it works |
 | --- | --- |
-| Choosing the same model for every new chat | Change the model or reasoning level once. New chats in that project inherit the choice. Existing chats keep theirs. |
-| A server only belongs in one project | Add, replace or disable individual MCP servers for that project. Each Agent connects separately. Other workspaces keep their settings. |
-| An unfamiliar project wants to start programs | Review programs above the message box. Allow them once, remember your decision or keep chatting and decide later. |
+| Keep unrelated tools out of context | Set `mysql: false` in the frontend project to exclude database tool definitions and server instructions from its model context. Other projects keep access. |
+| Install MCP servers on demand | Configure `npx` or `uvx` in the projects that need a server. The launcher can fetch and run the package without a global installation. |
+| Choose when servers start | Select **Not now**, then reopen **Workspace MCP** to approve the launch when you need the tools. Each Agent connects to project servers independently. |
+
+The plugin also [remembers your model and reasoning level](#save-a-project-model) for new chats in the project.
+
+## Interface languages
+
+The **Workspace MCP** panel supports eight languages. Server status, approval prompts and buttons follow **Settings → General → Language** in DSH.
+
+简体中文 · English · 日本語 · Español · Français · Deutsch · Русский · Português
+
+The plugin overview and guides are available in Simplified Chinese and English. DSH shows the English overview for other interface languages.
 
 ## Install
 
@@ -56,33 +68,56 @@ Type `/workspace` in the message box. **Workspace settings** in the suggestions 
 
 ## Usage
 
-### Save a project model
-
-Open a project and change the model or reasoning level in a chat. The plugin creates `.dsh/cordis.patch.yml` in the project root if needed and updates only the `model` field.
-
-Start a new chat in the same project to see the saved choice. Existing chats keep their selections. Opening a project or resuming a chat alone leaves the file untouched.
-
-If the workspace model or reasoning level is unavailable, a warning appears above the message box. Check which model is selected before sending.
-
 ### Configure project MCP servers
 
-The plugin reads `.dsh/cordis.patch.yml` from the project root. Define each local server under `mcp.<name>`, with `mcp` and `model` at the top level. Keep DSH's global or profile `- insert:` patch lists out of this file.
+**1. Create or edit `.dsh/cordis.patch.yml` in the project root**
 
-You can copy `command`, `args`, `env` and timeout fields from `config.servers.<name>` in [DSH's official stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md). `command` accepts a program name, an absolute path or a path relative to the project root. The plugin runs each server there. Omit `cwd`. `transport: stdio` is optional.
-
-**Read project files with npx**
-
-This runs the [Filesystem server](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md) in read-only mode. Replace `./src` with an existing directory. The two-minute startup budget allows time for the first download.
+Suppose DSH already has global `time` and `mysql` servers. This frontend project keeps the time tools, hides the database tools and uses the [Filesystem server](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md) for read-only access to source files. Replace `./src` with an existing directory and `mysql` with the name of the global server you want to disable.
 
 ```yaml
 mcp:
+  mysql: false
   files:
     command: npx
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-filesystem"
+      - "--read-only"
+      - "./src"
     startupTimeoutMs: 120000
 ```
 
+If the file already has a `model` key, add `mcp` at the same level. If it already has an `mcp` key, merge your servers into it. Use each server name only once.
+
+| Configuration | Effect in this workspace |
+| --- | --- |
+| Omit `time` | Inherit the global `time` server. Other unlisted global servers remain available too. |
+| Set `mysql: false` | Hide the global server and its tools without a launch approval. Remove the line and reload to inherit it again. |
+| Give `files` a launch command | Add a new server if the name is unused. If global `files` already exists, the approved project entry replaces it in full. Arguments are never merged. |
+
+**2. Reload and start servers when needed**
+
+1. Save the file and run `/workspace reload` in the current chat. Check the **Workspace MCP** list above the message box before approving the first launch.
+2. Review the directory, programs and arguments. Choose **This time** to start the listed project servers or **Not now** to defer the launch. With **Always allow**, an unchanged list starts automatically on subsequent visits.
+3. Run `/workspace` to check status. Once `files` connects, type `@files` to mention it or press `Tab` on its row to pick a tool.
+
+> **Want fewer background processes?** Setting a server to `false` only controls access in this workspace. DSH still manages the global process. Move a specialized server's launch configuration out of the global settings and into the projects that need it. Approval starts the listed project servers before the first tool call.
+
+<details>
+<summary>Move a global DSH server into a project and configure its launch options</summary>
+
+Find `config.servers.<name>` in [DSH's stdio configuration](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.md). Copy the fields you need under `mcp.<name>` in the project file. Omit the outer `- insert:` and `config.servers` layers. Workspace servers use local stdio. HTTP endpoints are unsupported.
+
+| Field | Value |
+| --- | --- |
+| `command` | Required. A program name, an absolute path or a path relative to the project root. Servers run from the project root. Omit `cwd`. |
+| `args` | An array of strings, one per argument. |
+| `env` | An optional map of strings. Keep secrets out of the project file. |
+| `startupTimeoutMs` | Defaults to 60000 milliseconds. The example allows two minutes for the first download and startup. |
+
 To use an existing npm cache, add `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }` under `files`. Use the path from `npm config get cache`.
+
+</details>
 
 <details>
 <summary>More examples · uvx, a local Node.js server and disabling a global server</summary>
@@ -116,10 +151,6 @@ This adds or replaces `search` in the project. Setting `reports: false` disables
 
 </details>
 
-Put all servers under a single `mcp:` key. A project entry replaces the entire global entry of the same name. Unlisted servers keep their global settings.
-
-Save the file and run `/workspace reload` in chat. Then run `/workspace` to check the model source and server status.
-
 <details>
 <summary>If reload fails or a server uses unexpected settings</summary>
 
@@ -133,7 +164,7 @@ Avoid double underscores (`__`) in server names. DSH uses them to separate serve
 
 ### Manage workspace MCP permissions
 
-When you first open a project, **Workspace MCP** above the message box lists the servers waiting to start. Check the project directory and expand each entry to review additions, replacements, executable paths, arguments and environment variable names. You can chat before approving anything. Project programs stay stopped. A setting like `reports: false` takes effect immediately because it starts no program.
+When you first open a project, **Workspace MCP** above the message box lists the servers waiting to start. Check the project directory and expand each entry to review additions, replacements, executable paths, arguments and environment variable names. You can chat before approving anything. Project programs stay stopped. A setting like `mysql: false` takes effect immediately because it starts no program.
 
 | Choice | Effect |
 | --- | --- |
@@ -145,7 +176,7 @@ Approval covers the entire launch list. Changes to programs, arguments or enviro
 
 ### Use tools in chat
 
-Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. You can also type `@search` and press `Tab` on the server row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
+Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. For the `search` server shown here, type `@search` and press `Tab` on its row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
 
 ![Choosing search_code or find_references after typing @search and pressing Tab](asserts/workspace-mention-en.jpg)
 
@@ -156,6 +187,14 @@ Expand **Workspace MCP** above the message box. Click a connected server to ment
 | **Disable** / **Enable** | Disabling revokes workspace approval, restores global MCP servers and pauses model saving. After enabling, approve the list again to start project servers. |
 
 For model-only projects, the switch appears next to **Workspace settings**. Web and Desktop remember the switch independently across restarts.
+
+### Save a project model
+
+Open a project and change the model or reasoning level in a chat. The plugin creates `.dsh/cordis.patch.yml` in the project root if needed and updates only the `model` field.
+
+Start a new chat in the same project to see the saved choice. Existing chats keep their selections. Opening a project or resuming a chat alone leaves the file untouched.
+
+If the workspace model or reasoning level is unavailable, a warning appears above the message box. Check which model is selected before sending.
 
 ## More options
 

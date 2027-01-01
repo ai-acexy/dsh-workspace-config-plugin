@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "工作区配置",
-    "description": "按项目记住模型和推理等级，在对话里授权、连接和引用工作区 MCP 服务。",
+    "description": "按工作区管理 MCP 服务，按需启动项目工具，减少无关工具占用的模型上下文。",
     "detail": "asserts/overview-zh.md"
   }
 }

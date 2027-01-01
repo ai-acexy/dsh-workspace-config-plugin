@@ -4,7 +4,7 @@
 
 <h1 align="center">DSH Workspace Config Plugin</h1>
 
-<p align="center">让 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 记住每个项目的模型、推理等级和 MCP 服务。</p>
+<p align="center">在 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 中按工作区管理 MCP 服务，按需启动，减少无关工具占用的模型上下文。</p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@acexy/dsh-workspace-config-plugin"><img src="https://img.shields.io/npm/v/@acexy/dsh-workspace-config-plugin.svg" height="20" alt="npm 版本"></a>
@@ -16,7 +16,7 @@
 <p align="center">
   <a href="README.md">English</a> · <strong>简体中文</strong> &nbsp; | &nbsp;
   <a href="INSTALL_zh.md">安装指南</a> ·
-  <a href="#配置项目-mcp">配置示例</a> ·
+  <a href="#配置项目-mcp">工作区 MCP 配置</a> ·
   <a href="#管理工作区-mcp-授权">授权与管理</a>
 </p>
 
@@ -32,13 +32,25 @@
 
 ## 解决什么问题
 
-写代码时，你可能需要高推理等级和代码搜索。切到文档项目时，只想用轻量模型和资料检索。插件把选择保存在项目根目录的 `.dsh/cordis.patch.yml`，Web 和 Desktop 都能读取。没配置的部分沿用 DSH 全局设置。
+后端项目需要查数据库，前端项目只需要读源码。如果把所有 MCP 服务都配到全局，写前端时，模型也可能收到数据库工具的定义和使用说明。
 
-| 使用场景 | 插件的处理方式 |
+**通用服务留在全局，专用服务按工作区配置。** 每个项目用一份 `.dsh/cordis.patch.yml` 决定继承、替换、禁用或新增哪些服务。
+
+| 需求 | 怎么做 |
 | --- | --- |
-| 每次新建对话都要重新选模型 | 在对话里切换一次模型或推理等级，同项目的新对话自动沿用，已有对话保持原样。 |
-| 某个 MCP 服务只适合一个项目 | 按项目新增、替换或禁用服务。每个 Agent 单独连接项目服务，其他工作区不受影响。 |
-| 打开陌生项目，想先确认会运行什么 | 在输入框上方核对启动清单，决定暂不加载、仅本次或始终允许。可以先聊天，稍后再授权。 |
+| 减少无关的上下文注入 | 在前端项目设置 `mysql: false`。屏蔽生效后，DSH 会从该项目的工具清单和系统提示中移除数据库工具定义和服务说明。 |
+| 按需安装 MCP 服务 | 在需要的项目里配置 `npx` 或 `uvx`。启动器可以按需下载并运行服务包，省去全局安装。 |
+| 按需启动 MCP 服务 | 先选 **暂不加载**，用到时再展开 **工作区 MCP** 授权。每个 Agent 独立连接项目服务。 |
+
+如果还想让新对话沿用项目的模型和推理等级，插件也会[记住你的选择](#记住项目模型)。
+
+## 界面语言
+
+**工作区 MCP** 面板支持 8 种语言。服务状态、授权提示和操作按钮会跟随 DSH 的 **设置 → 通用设置 → 语言** 切换。
+
+简体中文 · English · 日本語 · Español · Français · Deutsch · Русский · Português
+
+插件概述和使用文档提供简体中文、英文两版。选择其他界面语言时，DSH 显示英文概述。
 
 ## 安装
 
@@ -56,33 +68,56 @@
 
 ## 使用
 
-### 记住项目模型
-
-打开项目，在对话里切换模型或推理等级。插件将选择写入项目根目录的 `.dsh/cordis.patch.yml`。文件不存在时自动创建，已有文件只更新 `model` 字段。
-
-在同一项目新建对话即可看到保存的设置。已有对话保留原来的选择。仅打开项目或恢复对话不会写入文件。
-
-如果项目模型或推理等级不可用，输入框上方会显示警告。发送前请确认当前选中的模型。
-
 ### 配置项目 MCP
 
-插件读取项目根目录的 `.dsh/cordis.patch.yml`。直接在 `mcp.<服务名>` 下配置本地服务，`model` 和 `mcp` 同级。请勿在项目文件中粘贴 DSH 全局或 Profile 补丁的 `- insert:` 列表。
+**1. 在项目根目录创建或编辑 `.dsh/cordis.patch.yml`**
 
-可从 [DSH 官方 stdio 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.zh.md)的 `config.servers.<服务名>` 复制 `command`、`args`、`env` 和超时字段。`command` 支持程序名、绝对路径或相对项目根目录的路径。服务在项目根目录运行，省略 `cwd`，`transport: stdio` 可选。
-
-**用 npx 只读访问项目文件**
-
-下面用 [Filesystem 服务](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md)读取源码。将 `./src` 换成项目中已有的目录。启动超时设为两分钟，给首次下载留出时间。
+假设全局已有 `time` 和 `mysql`。前端项目需要保留时间工具、屏蔽数据库工具，再用 [Filesystem 服务](https://github.com/modelcontextprotocol/servers/blob/main/src/filesystem/README.md)只读访问源码。请把 `./src` 换成项目中已有的目录，`mysql` 换成要禁用的全局服务名。
 
 ```yaml
 mcp:
+  mysql: false
   files:
     command: npx
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "--read-only", "./src"]
+    args:
+      - "-y"
+      - "@modelcontextprotocol/server-filesystem"
+      - "--read-only"
+      - "./src"
     startupTimeoutMs: 120000
 ```
 
+已有 `model` 配置时，在同级添加 `mcp`。已有 `mcp` 时，将服务合并到它下面，每个服务名只写一次。
+
+| 配置 | 在当前工作区的效果 |
+| --- | --- |
+| 省略 `time` | 继承全局 `time`。未列出的其他全局服务也继续生效。 |
+| `mysql: false` | 屏蔽同名全局服务及其工具，无需授权。删除这一行并重载即可恢复继承。 |
+| `files` 下填写启动命令 | 全局没有同名服务时新增。若已有 `files`，授权启动后整项替换，参数不会与全局配置合并。 |
+
+**2. 重载并按需启动**
+
+1. 保存文件，在当前对话执行 `/workspace reload`。首次授权前，检查输入框上方的 **工作区 MCP** 清单。
+2. 核对目录、程序和参数。选择 **仅本次** 启动清单中的项目服务，或选 **暂不加载**，需要时再授权。已选 **始终允许** 且清单未变时，后续会自动启动。
+3. 执行 `/workspace` 查看状态。`files` 连接成功后，输入 `@files` 引用服务，或在服务行按 `Tab` 选择工具。
+
+> **想减少后台进程？** `false` 只控制本工作区对全局服务的访问，全局进程仍由 DSH 管理。若某个服务只在个别项目使用，可将它的启动配置从全局移到这些项目里。清单一经授权，项目服务就会启动，无需先调用工具。
+
+<details>
+<summary>从 DSH 全局配置迁移服务，填写启动参数和超时</summary>
+
+从 [DSH 的 stdio 配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-manager/README.zh.md)中，找到 `config.servers.<服务名>`，将需要的字段复制到项目的 `mcp.<服务名>` 下。省略全局补丁的 `- insert:` 和 `config.servers` 外层结构。工作区支持本地 stdio 服务，暂不支持 HTTP 地址。
+
+| 字段 | 写法 |
+| --- | --- |
+| `command` | 必填。程序名、绝对路径或相对项目根目录的路径。服务在项目根目录运行，省略 `cwd`。 |
+| `args` | 字符串数组，每个参数单独一项。 |
+| `env` | 可选的字符串键值对。请勿在项目文件中保存密钥。 |
+| `startupTimeoutMs` | 启动超时，默认 60000 毫秒。示例给首次下载和启动预留两分钟。 |
+
 要复用 npm 缓存，可在 `files` 下添加 `env: { NPM_CONFIG_CACHE: "/path/to/npm-cache" }`，路径换成 `npm config get cache` 的输出。
+
+</details>
 
 <details>
 <summary>更多示例 · uvx 时区转换、本地 Node.js 服务和禁用全局服务</summary>
@@ -116,10 +151,6 @@ mcp:
 
 </details>
 
-多个服务写在同一个 `mcp:` 下。项目中的同名服务会整项替换全局服务，未列出的服务沿用全局设置。
-
-保存后，在对话中输入 `/workspace reload`，再用 `/workspace` 查看模型来源和服务状态。
-
 <details>
 <summary>重载出错或服务状态不符合预期</summary>
 
@@ -133,7 +164,7 @@ mcp:
 
 ### 管理工作区 MCP 授权
 
-首次打开项目时，输入框上方的 **工作区 MCP** 会列出待启动的服务。核对项目目录，展开每项查看是新增还是替换、实际程序、参数和环境变量名。确认前不会启动项目程序，仍可正常聊天。`reports: false` 这类配置无需启动程序，直接生效。
+首次打开项目时，输入框上方的 **工作区 MCP** 会列出待启动的服务。核对项目目录，展开每项查看是新增还是替换、实际程序、参数和环境变量名。确认前不会启动项目程序，仍可正常聊天。`mysql: false` 这类配置无需启动程序，直接生效。
 
 | 选择 | 效果 |
 | --- | --- |
@@ -145,7 +176,7 @@ mcp:
 
 ### 在对话里使用工具
 
-展开输入框上方的 **工作区 MCP**，点击已连接的服务名即可引用服务，点击工具数量可选择具体工具。也可以输入 `@search`，在服务行按 `Tab` 选择工具。引用会插入草稿，是否调用由模型决定。
+展开输入框上方的 **工作区 MCP**，点击已连接的服务名即可引用服务，点击工具数量可选择具体工具。以截图中的 `search` 服务为例，输入 `@search`，在服务行按 `Tab` 选择工具。引用会插入草稿，是否调用由模型决定。
 
 ![输入 @search 并按 Tab，选择 search_code 或 find_references](asserts/workspace-mention-zh.jpg)
 
@@ -156,6 +187,14 @@ mcp:
 | **停用** / **启用** | 停用时撤销本工作区授权，恢复全局 MCP，暂停保存模型。重新启用后需再次授权才能启动项目服务。 |
 
 只配置了模型时，开关在 **工作区配置** 旁。Web 和 Desktop 分别记住开关状态，重启后仍保留。
+
+### 记住项目模型
+
+打开项目，在对话里切换模型或推理等级。插件将选择写入项目根目录的 `.dsh/cordis.patch.yml`。文件不存在时自动创建，已有文件只更新 `model` 字段。
+
+在同一项目新建对话即可看到保存的设置。已有对话保留原来的选择。仅打开项目或恢复对话不会写入文件。
+
+如果项目模型或推理等级不可用，输入框上方会显示警告。发送前请确认当前选中的模型。
 
 ## 更多选项
 

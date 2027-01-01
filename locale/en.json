@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Workspace Config",
-    "description": "Remember the model and reasoning level for each project. Review, connect and mention its MCP servers in chat.",
+    "description": "Manage MCP servers per workspace. Launch project servers on demand and keep unrelated tools out of the model’s context.",
     "detail": "asserts/overview-en.md"
   }
 }
