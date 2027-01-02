@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync,
-  renameSync, writeFileSync, type Stats } from 'node:fs'
+  renameSync, unlinkSync, writeFileSync, type Stats } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import type { Action } from './config.js'
 import type { LaunchPlan } from './review.js'
@@ -87,7 +87,17 @@ export class TrustStore {
     this.checkDirectory(true)
     this.read()
     const staging = join(this.directory, randomUUID() + '.tmp')
-    writeFileSync(staging, value, { flag: 'wx', mode: 0o600 })
-    renameSync(staging, this.file)
+    const fd = openSync(staging, 'wx', 0o600)
+    try {
+      try {
+        writeFileSync(fd, value)
+      } finally {
+        closeSync(fd)
+      }
+      renameSync(staging, this.file)
+    } catch (error) {
+      unlinkSync(staging)
+      throw error
+    }
   }
 }

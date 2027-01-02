@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import test from 'node:test'
 import { evaluatePluginCompatibility, readPluginMeta } from '@deepseek-ai/dsh-app-boot'
 import { detailImage, languageChain, localFiles, readPackageDocument } from '@deepseek-ai/dsh-plugin-detail'
@@ -10,7 +11,7 @@ const pkg = { version: '0.4.10', integrity: 'sha512-example' }
 
 test('the installed DSH development versions match the manifest and lockfile', () => {
   const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'))
-  for (const name of ['@deepseek-ai/dsh', '@deepseek-ai/dsh-llm']) {
+  for (const name of Object.keys(manifest.devDependencies).filter(name => name.startsWith('@deepseek-ai/dsh'))) {
     const path = 'node_modules/' + name
     const version = manifest.devDependencies[name]
     assert.equal(lock.packages[path].version, version, name + ' lockfile mismatch')
@@ -54,7 +55,11 @@ test('release checks keep the exact development pin inside the advertised DSH ra
   const tag = 'v' + manifest.version
   const pinned = (version, llm = version) => ({
     ...manifest,
-    devDependencies: { ...manifest.devDependencies, '@deepseek-ai/dsh': version, '@deepseek-ai/dsh-llm': llm },
+    devDependencies: {
+      ...Object.fromEntries(Object.entries(manifest.devDependencies).map(([pkg, pin]) =>
+        [pkg, pkg.startsWith('@deepseek-ai/dsh') ? version : pin])),
+      '@deepseek-ai/dsh-llm': llm,
+    },
   })
   for (const version of ['0.4.0-rc.1', '0.4.0-rc.10', '0.4.1']) checkVersion(pinned(version), tag)
   for (const version of ['0.4.0-beta.1', '0.4.0-rc.0', '^0.4.0-rc.2', '0.5.0']) {
@@ -99,16 +104,16 @@ test('DSH resolves the plugin icon, localized overview and package-local screens
 })
 
 test('require runtime and localized detail files and reject unintended archive files', () => {
-  const files = ['package.json', 'cordis.patch.yml', 'dist/client.js', 'dist/index.js', 'dist/index.d.ts',
-    'dist/them/index.js', 'dist/them/index.d.ts',
-    'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
-    'dist/config.js', 'dist/config.d.ts', ...detailFiles].map(path => 'package/' + path)
+  const files = ['package.json', 'cordis.patch.yml', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
+    ...globSync('dist/**/*', { withFileTypes: true }).filter(file => file.isFile())
+      .map(file => relative(process.cwd(), join(file.parentPath, file.name)).replaceAll('\\', '/')),
+    ...detailFiles].map(path => 'package/' + path)
   checkFiles(files)
-  for (const file of ['package/dist/client.js', 'package/dist/them/index.js', 'package/dist/them/index.d.ts',
-    'package/dist/model-sync.js', 'package/dist/model-sync.d.ts', ...detailFiles.map(path => 'package/' + path)]) {
+  for (const file of files) {
     assert.throws(() => checkFiles(files.filter(path => path !== file)), /Missing/)
   }
   for (const file of ['package/extra.js', 'package/test/web.mjs', 'package/dist/index.js.map',
+    'package/dist/client.js', 'package/dist/stale.js', 'package/dist/them/index.js', 'package/dist/mcp/stale.d.ts',
     'package/assets/install/package-en.jpg', 'package/assets/overview/workspace-draft-en.jpg', 'package/locale/draft.json']) {
     assert.throws(() => checkFiles([...files, file]))
   }

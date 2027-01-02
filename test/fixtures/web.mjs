@@ -31,11 +31,20 @@ class LocalModel extends LlmAdapter {
   async *stream(request) {
     const names = request.tools?.map(tool => tool.name).filter(name => name.startsWith('mcp__')) ?? []
     const system = [request.system, ...request.messages.filter(m => m.role === 'system').map(m => m.content)]
-    const markers = ['HOST', 'A', 'B'].filter(id => JSON.stringify(system).includes('WORKSPACE_FIXTURE_' + id))
-    if (names.length) {
-      modelCalls.push(names)
-      routes.push([request.provider, request.model, request.reasoningEffort])
-    }
+    const textOf = part => typeof part === 'string' ? part : part?.text
+    const prompt = system.flat().map(textOf).join('\n')
+    const markers = ['HOST', 'A', 'B'].filter(id => prompt.includes('WORKSPACE_FIXTURE_' + id))
+    // Inspect the actual model input. Keep only synthetic facts, never the prompt.
+    const servers = ['common', 'extra', 'shared']
+    const catalog = prompt.split('\n').filter(line => line.includes('list_mcp_resources') &&
+      line.includes('server argument:'))
+    modelCalls.push({
+      names,
+      instructions: servers.filter(name => prompt.includes('WORKSPACE_FIXTURE_HOST_' + name)),
+      resources: servers.filter(name => catalog.some(line => line.includes(JSON.stringify(name)))),
+      hasCatalog: prompt.includes('## MCP resource servers'),
+    })
+    routes.push([request.provider, request.model, request.reasoningEffort])
     const route = [request.provider, request.model, request.reasoningEffort].filter(Boolean).join('/')
     const text = names.length ? 'Local proof. Route: ' + route + '. Tools: ' + names.join(', ') +
       '. System markers including history: ' + markers.join(', ') : 'Workspace Proof'

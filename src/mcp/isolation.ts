@@ -12,19 +12,31 @@ export function isMcpTool(name: string): boolean {
   return name.startsWith('mcp__') || resourceTools.has(name)
 }
 
-// DSH 0.4.0-rc.1 ends this public prompt section with a JSON array.
-// Withdraw an unrecognized catalog instead of disclosing a hidden provider.
-export function filterCatalog(text: string, hidden: ReadonlySet<string>): string {
-  if (!hidden.size || !text) return text
-  const start = text.lastIndexOf('[')
-  const end = text.lastIndexOf(']') + 1
-  if (start < 0 || end <= start || !/^\.?\s*$/.test(text.slice(end))) return ''
-  try {
-    const names: unknown = JSON.parse(text.slice(start, end))
-    if (!Array.isArray(names) || !names.every(name => typeof name === 'string')) return ''
-    const visible = names.filter(name => !hidden.has(name))
-    return visible.length ? text.slice(0, start) + JSON.stringify(visible) + text.slice(end) : ''
-  } catch {
+// DSH 0.4.0-rc.2 exposes one aggregate section, without a per-provider filter.
+// Only accept its full format. A changed prefix may itself contain server names.
+const catalogPrefix = '## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, ' +
+  'or read_mcp_resource with one of these names as the server argument: '
+
+export function createCatalogFilter(warn: (message: string) => void) {
+  let reported = false
+  return (text: string, hidden: ReadonlySet<string>): string => {
+    if (!hidden.size || !text) return text
+    if (text.startsWith(catalogPrefix) && text.endsWith('.')) {
+      try {
+        const names: unknown = JSON.parse(text.slice(catalogPrefix.length, -1))
+        if (Array.isArray(names) && names.every(name => typeof name === 'string')) {
+          const visible = names.filter(name => !hidden.has(name))
+          if (visible.length === names.length) return text
+          return visible.length ? catalogPrefix + JSON.stringify(visible) + '.' : ''
+        }
+      } catch {
+        // Never include the catalog or parser error in diagnostics.
+      }
+    }
+    if (!reported) {
+      reported = true
+      warn('Unrecognized DSH MCP resource catalog. Section hidden for this workspace Agent.')
+    }
     return ''
   }
 }
@@ -78,6 +90,14 @@ export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid: 
 
   // Keep the inherited block alive independently of the replacement client.
   const dispose = ctx.effect(function* () {
+    // Shadow inherited instructions before DSH evaluates their providers. A later
+    // scoped client takes precedence while mounted and reveals the empty section on disposal.
+    for (const name of names) {
+      yield ctx.systemPrompt.section({
+        name: 'mcp:' + name, order: ctx.systemPrompt.getSectionOrder('MCP_SERVERS'), text: '',
+      })
+    }
+    const filterCatalog = createCatalogFilter(message => ctx.logger.warn(message))
     yield ctx.tools.guard(call => {
       const name = serverOf(call.name)
       if (name && (!call.definition || !valid() || !admitted(call.name) || !connected(name)?.registers(call.definition))) {
@@ -94,9 +114,12 @@ export function isolateServers(agent: Agent, names: ReadonlySet<string>, valid: 
     yield ctx.on('system-prompt/assemble', async (_, context, next) => {
       const result = await next()
       if (context.scope !== agent) return result
-      const hidden = valid() ? new Set([...names].filter(name => !connected(name))) : names
+      const hidden = replacements.size && valid() ? new Set([...names].filter(name => !connected(name))) : names
+      if (!hidden.size) return result
       for (const section of result.sections) {
+        if (!section.text || section.retire) continue
         if (section.name === 'mcp-resource-servers') section.text = filterCatalog(section.text, hidden)
+        // A client can disconnect before its scoped registrations finish disposing.
         if (section.name.startsWith('mcp:') && hidden.has(section.name.slice(4).replace(/:tools$/, ''))) {
           section.text = ''
         }

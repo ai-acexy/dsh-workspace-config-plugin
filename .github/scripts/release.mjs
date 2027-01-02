@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -22,7 +22,9 @@ function checkMetadata(manifest, tag) {
   assert.ok(range.startsWith('^' + series) && pin.startsWith(series), 'Expected the same DSH series')
   assert.match(range.slice(1), dshVersion)
   assert.match(pin, dshVersion)
-  assert.equal(manifest.devDependencies['@deepseek-ai/dsh-llm'], pin)
+  for (const [pkg, version] of Object.entries(manifest.devDependencies)) {
+    if (pkg.startsWith('@deepseek-ai/dsh-')) assert.equal(version, pin, pkg)
+  }
   for (const [peer, requirement] of Object.entries(manifest.peerDependencies)) {
     if (peer.startsWith('@deepseek-ai/dsh-')) assert.equal(requirement, range, peer)
   }
@@ -43,18 +45,21 @@ export function checkVersion(manifest, tag) {
 }
 
 export function checkFiles(list) {
-  const required = ['package.json', 'cordis.patch.yml', 'dist/client.js', 'dist/index.js', 'dist/index.d.ts',
-    'dist/them/index.js', 'dist/them/index.d.ts',
-    'dist/model-sync.js', 'dist/model-sync.d.ts', 'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
+  // Derive the expected Host files from this checkout, never from a possibly stale dist/.
+  const modules = globSync('**/*.ts', { cwd: new URL('../../src/', import.meta.url), exclude: ['**/*.d.ts'] })
+  const required = ['package.json', 'cordis.patch.yml', 'dist/client.js',
+    ...modules.flatMap(file => {
+      const base = 'dist/' + file.replaceAll('\\', '/').slice(0, -3)
+      return [base + '.js', base + '.d.ts']
+    }),
+    'README.md', 'README_zh.md', 'LICENSE', 'assets/logo.png',
     ...['en', 'zh'].flatMap(language => [
       `locale/${language}.json`, `assets/overview/overview-${language}.md`,
       ...['mcp', 'tools', 'mention', 'retry'].map(view => `assets/overview/workspace-${view}-${language}.jpg`),
     ])]
-  for (const path of required) assert.ok(list.includes('package/' + path), 'Missing ' + path)
-  for (const entry of list) {
-    assert.ok(entry.startsWith('package/') &&
-      (required.includes(entry.slice(8)) || /^package\/dist\/[\w-]+(?:\.js|\.d\.ts)$/.test(entry)), entry)
-  }
+  const expected = new Set(required.map(path => 'package/' + path))
+  for (const entry of list) assert.ok(expected.delete(entry), 'Unexpected or duplicate ' + entry)
+  assert.equal(expected.size, 0, 'Missing ' + [...expected].join(', '))
 }
 
 function readPackage(tag, validate) {

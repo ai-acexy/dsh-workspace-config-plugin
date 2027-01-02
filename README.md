@@ -117,6 +117,8 @@ mcp:
 
 Unlisted servers keep their global settings. An approved project server replaces a global server of the same name in full. Their arguments and environment settings are never merged.
 
+When `mysql` shows **Disabled**, the plugin stops offering its tools, server instructions and resource listing to the model in this workspace. Calls to that server are blocked. Previous chat history stays intact. If the panel shows **Using global**, check `/workspace` before relying on the block.
+
 **2. Reload and start servers when needed**
 
 1. Save the file and run `/workspace reload` in the current chat. Check the **Workspace MCP** list above the message box before approving the first launch.
@@ -162,11 +164,13 @@ When you first open a project, **Workspace MCP** above the message box lists the
 | **This time** | Allow the list for this chat’s current Agent, including retries. If DSH recreates the Agent, you’ll need to approve the list again. |
 | **Always allow** | Remember the list for this workspace across chats and restarts. Web and Desktop keep separate approvals. |
 
-Approval covers the entire launch list. Changes to programs, arguments or environment values require a new review. Model changes and YAML formatting alone keep your approval. Choose **Disable** to revoke it.
+Approval covers the entire launch list. The panel shows environment variable names only. Check their values in the project file before approving. Changes to programs, arguments or environment values require a new review. Model changes and YAML formatting alone keep your approval. Choose **Disable** to revoke it.
 
 ### Use tools in chat
 
 Expand **Workspace MCP** above the message box. Click a connected server to mention it, or click its tool count to pick a tool. For the `search` server shown here, type `@search` and press `Tab` on its row to choose a tool. The mention goes into your draft. The model decides whether to call the tool.
+
+The plugin checks the reference again when you send the message. If the server disconnects or the tool disappears, remove the old mention and use `@` to select an available tool.
 
 ![Choosing search_code or find_references after typing @search and pressing Tab](assets/overview/workspace-mention-en.jpg)
 

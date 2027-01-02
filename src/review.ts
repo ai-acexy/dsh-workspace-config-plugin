@@ -2,7 +2,7 @@ import { constants, statSync, type Stats } from 'node:fs'
 import { access, realpath, stat } from 'node:fs/promises'
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { ProjectServer } from './config.js'
-import type { ApprovedLaunch } from './scoped-client.js'
+import type { ApprovedLaunch } from './mcp/scoped-client.js'
 
 // Declared only by the Host. Rules authorize an exact argument vector, never a prefix.
 export interface ProgramRule {

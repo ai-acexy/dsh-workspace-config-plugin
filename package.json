@@ -45,7 +45,7 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && node src/them/build.mjs",
+    "build": "tsc -p tsconfig.json && node src/themes/build.mjs",
     "check": "tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:web": "npm run build && node test/web.mjs",
@@ -87,9 +87,14 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-app-boot": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-launch-environment": "0.4.0-rc.2",
     "@deepseek-ai/dsh-llm": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-official-bundles": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-plugin-detail": "0.4.0-rc.2",
     "@modelcontextprotocol/server": "2.2.0",
     "@types/node": "^26.0.0",
+    "esbuild": "0.28.2",
     "typescript": "7.1.2"
   }
 }

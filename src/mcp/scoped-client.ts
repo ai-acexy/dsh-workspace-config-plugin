@@ -2,7 +2,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import { McpClientHost, type McpConnectionStatusHandle, type McpServerInstance } from '@deepseek-ai/dsh-mcp-client'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
-import type { ServerTimeouts } from './config.js'
+import type { ServerTimeouts } from '../config.js'
 
 export interface ApprovedLaunch {
   readonly name: string

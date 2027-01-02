@@ -1,26 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { filterCatalog } from '../dist/isolation.js'
-import { clientCleanup } from '../dist/scoped-client.js'
-import { ambiguousNamespace, hostSnapshot } from '../dist/policy.js'
-import { formatServices } from '../dist/activation.js'
+import { createCatalogFilter } from '../dist/mcp/isolation.js'
+import { clientCleanup } from '../dist/mcp/scoped-client.js'
+import { ambiguousNamespace, hostSnapshot } from '../dist/mcp/policy.js'
+import { formatServices } from '../dist/mcp/activation.js'
 
 const hidden = new Set(['shared'])
+const prefix = '## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, ' +
+  'or read_mcp_resource with one of these names as the server argument: '
 
 test('withdraw disabled providers without hiding peers or matching a prefix', () => {
-  const prefix = '## MCP resource servers\n\nAvailable: '
+  const filterCatalog = createCatalogFilter(assert.fail)
   assert.equal(filterCatalog(prefix + '["shared","shared2","common"].', hidden),
     prefix + '["shared2","common"].')
   assert.equal(filterCatalog(prefix + '["shared"].', hidden), '')
-  assert.equal(filterCatalog(prefix + '["common"]', hidden), prefix + '["common"]')
+  assert.equal(filterCatalog(prefix + '["common"].', hidden), prefix + '["common"].')
+  assert.equal(filterCatalog(prefix + '["shared","a[b]"].', hidden), prefix + '["a[b]"].')
+  assert.equal(filterCatalog('', hidden), '')
 })
 
-test('withdraw unexpected catalog shapes only when a server is hidden', () => {
-  for (const text of ['new format: shared', 'not JSON [shared]', '[null]', '["common"] shared']) {
-    assert.equal(filterCatalog(text, hidden), '')
+test('withdraw changed catalogs and warn just once without logging their contents', () => {
+  const warnings = []
+  const filterCatalog = createCatalogFilter(message => warnings.push(message))
+  for (const text of ['new format: shared', 'Available: shared ["common"].',
+    prefix + '[shared].', prefix + '[null].', prefix + '["common"] shared.', prefix + '["shared"] ["common"].']) {
     assert.equal(filterCatalog(text, new Set()), text)
+    assert.equal(filterCatalog(text, hidden), '')
   }
+  assert.equal(warnings.length, 1)
+  assert.doesNotMatch(warnings[0], /shared|common|JSON|Available/)
+  assert.equal(filterCatalog(prefix + '["shared","common"].', hidden), prefix + '["common"].')
 })
 
 test('instance cleanup remains authoritative after Cordis disposes the fiber', async () => {

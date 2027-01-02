@@ -22,7 +22,8 @@ if (process.argv[3] === 'track') appendFileSync('.proof-pids', process.pid + '\n
 serveStdio(() => {
   const server = new McpServer(
     { name: 'workspace-fixture', version: '1.0.0' },
-    { instructions: 'WORKSPACE_FIXTURE_' + marker, capabilities: { tools: {}, resources: {} } },
+    { instructions: 'WORKSPACE_FIXTURE_' + marker + (marker === 'HOST' ? '_' + process.argv[3] : ''),
+      capabilities: { tools: {}, resources: {} } },
   )
   const instance = randomUUID()
   const reply = () => ({ content: [{ type: 'text', text: 'MARKER_' + marker + ' INSTANCE_' + instance }] })

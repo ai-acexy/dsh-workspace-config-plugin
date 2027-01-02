@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { campaigns } from '../dist/them/index.js'
+import { campaigns } from '../dist/themes/index.js'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
@@ -48,7 +48,12 @@ function setup() {
     },
   }
   runInNewContext(script, { window: { __ModuleLoader__: {
-    load({ factory }) { factory(() => React).apply(ctx) },
+    load({ factory }) {
+      factory(id => {
+        assert.equal(id, 'react', 'Use only the public browser module table')
+        return React
+      }).apply(ctx)
+    },
   } } })
   const signal = new AbortController().signal
   const notice = slots.get('conversation.input.dock')
@@ -59,6 +64,7 @@ function setup() {
   }
   return {
     source, candidates, signal, set, messages,
+    close(id) { sessions.get(id).session.getSnapshot = () => ({ openState: 'closed' }) },
     renderNotice(data, ...panelState) {
       states.push({ workspaceSession: 'A', workspaceId: 'project', services: [], ...data }, ...panelState)
       return notice({ workspaceSession: 'A', t: ctx.locale.bind() })
@@ -85,6 +91,12 @@ function setup() {
     language: value => { active = value },
   }
 }
+
+test('the panel and bundled themes use public DSH aliases for host colors', () => {
+  assert.doesNotMatch(script, /var\(--dsw-(?!alias-)/)
+  assert.doesNotMatch(script, /var\(--dsw-alias-[\w-]+,\s*#/)
+  assert.match(script, /var\(--dsw-alias-bg-layer-2,/)
+})
 
 test('all existing panels follow the profile theme independently of MCP state', () => {
   const h = setup()
@@ -166,6 +178,11 @@ test('the review lists exact arguments, shows all three choices and collapses af
     const text = JSON.stringify(body)
     assert.equal(label, messages[locale].pending)
     for (const key of ['later', 'once', 'onceHint', 'always', 'replace', 'dynamic']) assert.ok(text.includes(messages[locale][key]))
+    const [, once, always] = body.children.at(-1).children[0]
+    for (const [choice, key] of [[once, 'onceHint'], [always, 'remember']]) {
+      assert.equal(choice.props.label, messages[locale][key])
+      assert.equal(choice.children[0].props['aria-description'], messages[locale][key])
+    }
     for (const value of ['example-mcp', 'a b', 'EXAMPLE_MODE', review.root]) assert.ok(text.includes(value))
     assert.ok(!panel('pending', services, { ...review, deferred: true }).body)
   }
@@ -283,6 +300,23 @@ test('workspace mentions drill into one server and recheck its exact tool before
   assert.match(await source.codec.serialize(insert.ref, signal), /mcp__shared__ping/)
   set('A', [{ name: 'shared', state: 'ready', tools: [] }])
   await assert.rejects(source.codec.serialize(insert.ref, signal), /unavailable/)
+})
+
+test('a malformed workspace mention cannot turn into a server or tool reference', async () => {
+  const { source, signal, set } = setup()
+  set('A', [{ name: 'shared', state: 'ready', tools: ['ping'] }])
+  for (const ref of ['invalid', '{}', 'null', '["A",null]', '["A","shared/"]',
+    '["A","shared//ping"]', '["A","shared/ping/extra"]', '["A","shared","extra"]']) {
+    await assert.rejects(source.codec.serialize(ref, signal), /MCP reference unavailable/)
+  }
+})
+
+test('closing a session discards in-flight mentions even when its Web binding survives', async () => {
+  const { candidates, set, close } = setup()
+  set('A', [{ name: 'shared', state: 'ready', tools: ['ping'] }])
+  const pending = candidates('A')
+  close('A')
+  assert.equal((await pending).length, 0)
 })
 
 test('a lost or replaced Web connection discards stale workspace candidates', async () => {

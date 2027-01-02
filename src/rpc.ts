@@ -1,8 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type { WorkspaceView } from './activation.js'
-import type { PanelTheme } from './them/index.js'
+import type { WorkspaceView } from './mcp/activation.js'
+import type { PanelTheme } from './themes/index.js'
+import type { OperationResult } from './workspace/result.js'
 
 export type Decision = 'once' | 'always' | 'later'
 export type Operation = 'retry' | 'enable' | 'disable' | Decision
@@ -33,11 +34,17 @@ export interface WorkspacePreview extends WorkspaceView {
 interface WorkspaceControls {
   preview(agent: Agent): WorkspacePreview | undefined
   operate(agent: Agent, workspaceId: string, action: Operation,
-    signal: AbortSignal, target?: string, reviewId?: string): Promise<string>
+    signal: AbortSignal, target?: string, reviewId?: string): Promise<OperationResult>
 }
 
 export function registerWorkspaceRpc(ctx: Context, workspaceConfig: WorkspaceControls) {
-  ctx.provide('workspaceConfig', workspaceConfig)
+  // Keep the Host service's text contract separate from the panel's boolean result.
+  ctx.provide('workspaceConfig', {
+    preview: workspaceConfig.preview,
+    async operate(...args: Parameters<WorkspaceControls['operate']>) {
+      return (await workspaceConfig.operate(...args)).summary
+    },
+  })
   ctx.inject(['connection', 'webServer'], scope => {
     scope.connection.rpc.handle('/workspace-config', async (method, payload, signal, peer) => {
       const denied = { ok: false as const, error: {
@@ -73,8 +80,10 @@ export function registerWorkspaceRpc(ctx: Context, workspaceConfig: WorkspaceCon
       try {
         const result = await workspaceConfig.operate(agent, payload.workspaceId, method, signal, target, reviewId)
         // Return only the outcome. The panel reads the updated catalog separately.
-        const success = method === 'disable' ? result === 'revoked' : method === 'later' ? result === 'deferred' :
-          method === 'enable' && result.startsWith('pending') || /^(ready|degraded|defaults|blocked)\b/.test(result)
+        const { phase } = result
+        const success = method === 'disable' ? phase === 'revoked' : method === 'later' ? phase === 'deferred' :
+          (method === 'enable' && phase === 'pending') ||
+          phase === 'ready' || phase === 'degraded' || phase === 'defaults' || phase === 'blocked'
         return { ok: true, value: success }
       } catch {
         return denied

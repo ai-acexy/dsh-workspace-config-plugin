@@ -38,6 +38,12 @@ export interface PanelTheme {
   endsAt: number
 }
 
+// Keep the original public command and its accepted spelling alias.
+export function parseThemeCommand(input: string) {
+  const match = /^them\s+(enable|disable|disabel)$/.exec(input)
+  return match ? match[1] === 'enable' : undefined
+}
+
 export class ThemeSchedule {
   private readonly entries
   private readonly disabled = new Set<string>()

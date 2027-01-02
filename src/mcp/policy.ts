@@ -1,7 +1,7 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
-import type { ProjectServer } from './config.js'
+import type { ProjectServer } from '../config.js'
 import { resourceTools } from './isolation.js'
 
 type HostServers = ReturnType<Context['mcpManager']['list']>

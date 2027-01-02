@@ -7,6 +7,11 @@
   }
   * { box-sizing:border-box }
   [hidden] { display:none !important }
+  canvas[data-workspace-fireworks] {
+    position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; border:0;
+    background:transparent; pointer-events:none
+  }
+  canvas[data-workspace-fireworks]::backdrop { background:transparent; pointer-events:none }
   svg { display:block; overflow:visible }
   .backdrop {
     position:absolute; z-index:-2; inset:-36px 0 0;
@@ -25,7 +30,7 @@
   .goat-switch:disabled { opacity:1 }
   .goat-switch svg { pointer-events:none }
   .goat-switch[aria-checked=false] .lit { opacity:0 }
-  .goat-switch:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--accent)); outline-offset:1px }
+  .goat-switch:focus-visible { outline:2px solid var(--accent); outline-offset:1px }
   @media (prefers-reduced-motion:no-preference) {
     .goat-switch .lit { transition:opacity .16s ease-in-out }
     #vignette[data-fading] { animation:recede .35s ease-out forwards }
@@ -62,7 +67,7 @@
   .mark svg { width:100%; height:26px; pointer-events:none }
   .mark.mini { width:26px }
   button.mark { appearance:none; pointer-events:auto; cursor:pointer; background:none; margin:0 }
-  button.mark:focus-visible { outline:2px solid var(--dsw-focus-ring-color,var(--accent)); outline-offset:2px }
+  button.mark:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
   button.mark:hover, button.mark:active { background:radial-gradient(circle closest-side,var(--seal) 91%,transparent 100%) }
 </style>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute">

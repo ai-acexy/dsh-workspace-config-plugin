@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { mkdirSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readdir, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -18,6 +19,20 @@ async function harness() {
   const store = new TrustStore(profile, owner)
   return { root, home, profile, directory, store, owner }
 }
+
+test('a failed trust record replacement leaves no staged approval', async t => {
+  const { directory, owner, store } = await harness()
+  const name = fingerprint(owner.id) + '.trust'
+  const read = store.read.bind(store)
+  t.mock.method(store, 'read', () => {
+    const value = read()
+    // Simulate a destination that becomes unwritable after the preflight check.
+    mkdirSync(join(directory, name))
+    return value
+  })
+  assert.throws(() => store.write('revoked'), { code: 'EISDIR' })
+  assert.deepEqual(await readdir(directory), [name])
+})
 
 test('inspection leaves no record, while explicit revocation survives Web restarts', async () => {
   const { profile, directory, owner, store } = await harness()

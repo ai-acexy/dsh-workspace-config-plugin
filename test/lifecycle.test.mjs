@@ -3,6 +3,35 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { apply } from '../dist/index.js'
+import { registerWorkspaceRpc } from '../dist/rpc.js'
+
+test('workspace RPC classifies phases independently of Host diagnostic text', async () => {
+  let service, handle, result
+  registerWorkspaceRpc({
+    agents: { get: () => ({}) },
+    provide(name, api) {
+      assert.equal(name, 'workspaceConfig')
+      service = api
+    },
+    inject(_, setup) {
+      setup({ connection: { rpc: { handle(_, callback) { handle = callback } } } })
+    },
+  }, { operate: async () => result })
+  const signal = new AbortController().signal
+  for (const [method, phase, expected] of [
+    ['disable', 'revoked', true], ['disable', 'ready', false], ['later', 'deferred', true],
+    ['enable', 'pending', true], ['once', 'pending', false], ['always', 'ready', true],
+    ['retry', 'degraded', true], ['enable', 'defaults', true], ['once', 'blocked', true],
+    ['retry', 'error', false], ['retry', 'suspended', false], ['enable', 'revoked', false],
+  ]) {
+    const payload = { sessionId: 'one', workspaceId: 'A' }
+    if (['later', 'once', 'always'].includes(method)) payload.reviewId = 'a'.repeat(36)
+    result = { phase, summary: expected ? 'Diagnostic changed.' : 'ready connected=1' }
+    const response = await handle(method, payload, signal, { principal: { kind: 'owner' } })
+    assert.deepEqual(response, { ok: true, value: expected }, method + ' ' + phase)
+    assert.equal(await service.operate({}, 'A', method, signal), result.summary)
+  }
+})
 
 for (const profile of ['web', 'desktop']) {
   test(profile + ' catalog is owner-only and never opens missing sessions', () => checkCatalog(profile))

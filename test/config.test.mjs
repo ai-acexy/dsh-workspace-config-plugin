@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { parsePatch, planServers, readPatch } from '../dist/config.js'
+import { parsePatch, planServers, readSnapshot } from '../dist/config.js'
 
 const patch = servers => JSON.stringify({ mcp: servers })
 const server = { command: 'example-mcp' }
@@ -113,14 +113,29 @@ test('read only the exact regular file and reject linked directories or files', 
   const folder = join(root, '.dsh')
   await mkdir(folder)
   await writeFile(join(folder, 'cordis.patch.yml'), patch({ example: server }))
-  assert.equal((await readPatch(root))[0].name, 'example')
+  assert.equal((await readSnapshot(root)).servers[0].name, 'example')
   const child = join(root, 'child')
   await mkdir(child)
-  assert.deepEqual(await readPatch(child), [])
+  assert.deepEqual((await readSnapshot(child)).servers, [])
   await symlink(folder, join(child, '.dsh'))
-  await assert.rejects(readPatch(child))
+  await assert.rejects(readSnapshot(child))
   const linked = join(root, 'linked')
   await mkdir(join(linked, '.dsh'), { recursive: true })
   await symlink(join(folder, 'cordis.patch.yml'), join(linked, '.dsh', 'cordis.patch.yml'))
-  await assert.rejects(readPatch(linked))
+  await assert.rejects(readSnapshot(linked))
+})
+
+test('snapshot reads accept empty and exactly 64 KiB files but reject one extra byte', async () => {
+  await mkdir('.cache', { recursive: true })
+  const root = await mkdtemp(join(process.cwd(), '.cache', 'patch-size-'))
+  await mkdir(join(root, '.dsh'))
+  const path = join(root, '.dsh', 'cordis.patch.yml')
+  for (const size of [0, 1, 65536]) {
+    await writeFile(path, '#'.repeat(size))
+    const snapshot = await readSnapshot(root)
+    assert.deepEqual(snapshot.servers, [])
+    assert.ok(snapshot.unchanged())
+  }
+  await writeFile(path, '#'.repeat(65537))
+  await assert.rejects(readSnapshot(root), /Invalid workspace configuration/)
 })

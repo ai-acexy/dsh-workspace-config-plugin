@@ -13,7 +13,7 @@ export function apply(ctx) {
   const root = proofRoot(ctx)
   const registry = ctx.workspaceRegistry
   for (const name of ['shared', 'common']) ctx.mcpManager.register(name, {
-    transport: 'stdio', command: process.execPath, args: [server, 'HOST'], cwd: root,
+    transport: 'stdio', command: process.execPath, args: [server, 'HOST', name], cwd: root,
     reconnect: { enabled: false }, startupTimeoutMs: 10000,
   })
   async function check(agent) {

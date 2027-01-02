@@ -1,9 +1,45 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync } from 'node:fs'
 import test from 'node:test'
-import { ThemeSchedule, campaigns, schedule } from '../dist/them/index.js'
-import { clientThemes } from '../src/them/lifecycle.mjs'
-import { createScenes } from '../src/them/new-year-2027/parade.mjs'
+import { runInNewContext } from 'node:vm'
+import { ThemeSchedule, campaigns, parseThemeCommand, schedule } from '../dist/themes/index.js'
+import { clientThemes } from '../src/themes/lifecycle.mjs'
+import { createScenes } from '../src/themes/new-year-2027/parade.mjs'
+import { createWishPicker } from '../src/themes/new-year-2027/greetings.mjs'
+import { renderer } from '../src/themes/build.mjs'
+
+test('theme command keeps the public spelling and the original disable alias', () => {
+  assert.equal(parseThemeCommand('them enable'), true)
+  assert.equal(parseThemeCommand('them disable'), false)
+  assert.equal(parseThemeCommand('them disabel'), false)
+  for (const input of ['them', 'theme enable', 'them enabled', 'them disable more']) {
+    assert.equal(parseThemeCommand(input), undefined)
+  }
+})
+
+test('the offline reviewer receives a standalone renderer for registered campaigns only', async () => {
+  for (const { id } of campaigns) {
+    const mount = runInNewContext(await renderer(id), {}, { timeout: 2000 })
+    assert.equal(typeof mount, 'function')
+  }
+  await assert.rejects(renderer('../unregistered'), /Unknown theme/)
+})
+
+test('greeting channels shuffle separately and avoid repeating across deck boundaries', () => {
+  const next = createWishPicker()
+  const choices = ['A', 'B', 'C']
+  let previous
+  for (let round = 0; round < 4; round++) {
+    const batch = choices.map(() => {
+      next('sky', ['X', 'Y'])
+      return next('line', choices)
+    })
+    assert.notEqual(batch[0], previous)
+    assert.deepEqual(batch.toSorted(), choices)
+    previous = batch.at(-1)
+  }
+  assert.equal(next('line', ['A']), 'A')
+})
 
 const first = { id: 'winter', priority: 1, startsAt: '2027-01-01T00:00:00+08:00', endsAt: '2027-01-02T00:00:00+08:00' }
 const start = Date.parse('2026-12-31T16:00:00Z')
@@ -44,6 +80,27 @@ test('the long campaign re-arms the browser timeout and restores the panel exact
   assert.equal(disposed, 0)
   t.mock.timers.tick(1)
   assert.equal(disposed, 1)
+})
+
+test('waking or refocusing after a clock change clears an expired theme before its timer runs', t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  for (const event of ['visibilitychange', 'focus']) {
+    t.mock.timers.setTime(start)
+    const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget() })
+    const target = event === 'focus' ? doc.defaultView : doc
+    let disposals = 0
+    const registry = clientThemes({ winter: () => ({ dispose() { disposals++ } }) })
+    const release = registry.mount({ ownerDocument: doc }, { id: 'winter', endsAt: end })
+    t.mock.timers.setTime(end - 1)
+    target.dispatchEvent(new Event(event))
+    assert.equal(disposals, 0)
+    t.mock.timers.setTime(end)
+    target.dispatchEvent(new Event(event))
+    assert.equal(disposals, 1)
+    release()
+    t.mock.timers.tick(1)
+    assert.equal(disposals, 1)
+  }
 })
 
 test('the five parade scenes use local artwork and only wide rows have idle scenery', () => {

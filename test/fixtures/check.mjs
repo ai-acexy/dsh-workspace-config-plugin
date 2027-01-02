@@ -6,11 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { installModelSelection } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { activate } from '../../dist/activation.js'
+import { activate } from '../../dist/mcp/activation.js'
 import { readSnapshot } from '../../dist/config.js'
 import { modelCalls, proofRoot, routes } from './web.mjs'
 
-export const inject = ['agents', 'agentPresets', 'commands', 'mcpManager', 'workspaceRegistry', 'tools',
+export const inject = ['agents', 'agentPresets', 'commands', 'mcpManager', 'workspaceRegistry', 'tools', 'systemPrompt',
   'agentDefaultModel', 'clientModules']
 
 export async function apply(ctx, { profileName }) {
@@ -22,6 +22,17 @@ export async function apply(ctx, { profileName }) {
     stage = label
     signal = AbortSignal.timeout(45000)
     console.info('CHECK ' + label)
+  }
+  async function timed(label, operation, handle) {
+    const started = performance.now()
+    try {
+      return await operation()
+    } finally {
+      const services = handle && ctx.get('workspaceConfig').preview(handle.agent)?.services
+      const times = services?.flatMap(item => item.elapsed ?? item.ms ?? []) ?? []
+      console.info('CHECK timing ' + label + ' ms=' + Math.round(performance.now() - started) +
+        (times.length ? ' service-ms=' + times.join(',') : ''))
+    }
   }
   ctx.on('agent/error', ({ error }) => {
     const frames = error.stack?.split('\n').slice(1, 5).map(frame =>
@@ -57,12 +68,18 @@ export async function apply(ctx, { profileName }) {
     return ctx.get('workspaceConfig').operate(agent, workspace.id, action, signal, target, reviewId)
   }
 
-  async function request({ agent }) {
+  async function request({ agent }, expectedHostServers, expectedResources = expectedHostServers) {
     const before = modelCalls.length
     agent.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Inspect test tools' }] }))
     await agent.whenIdle()
     assert.ok(modelCalls.length > before)
-    return modelCalls[before]
+    const captured = modelCalls[before]
+    if (expectedHostServers) {
+      assert.deepEqual(captured.instructions, expectedHostServers)
+      assert.deepEqual(captured.resources, expectedResources)
+      assert.equal(captured.hasCatalog, expectedResources.length > 0)
+    }
+    return captured.names
   }
 
   async function call({ agent }, name, args = {}) {
@@ -84,11 +101,12 @@ export async function apply(ctx, { profileName }) {
     }
     try {
       const outcome = await activate(agent, {
-        names: ['shared'], launches: [launch],
+        names: ['shared'], launches: [launch], eligible: () => true,
         valid: () => true, recheck: async () => true,
       }, signal, value => { state = value })
-      assert.match(outcome, /^degraded/)
-      assert.doesNotMatch(outcome, /MCP timeout/)
+      assert.equal(outcome.phase, 'degraded')
+      assert.match(outcome.summary, /^degraded/)
+      assert.doesNotMatch(outcome.summary, /MCP timeout/)
       assert.match(state.details(), /shared  startup failed/)
       assert.equal(ctx.tools.getRegistration('mcp__shared__ping', agent), undefined)
       const calls = [
@@ -99,7 +117,7 @@ export async function apply(ctx, { profileName }) {
       assert.deepEqual(results.map(call => call.result.isError), [true, true])
       let checks = 0
       await assert.rejects(activate(agent, {
-        names: ['shared'], launches: [], previous: state,
+        names: ['shared'], launches: [], previous: state, eligible: () => true,
         valid: () => true, recheck: async () => {
           await delay(5)
           assert.equal(ctx.tools.getRegistration('mcp__shared__ping', agent), undefined)
@@ -120,6 +138,7 @@ export async function apply(ctx, { profileName }) {
       if (await predicate()) return
       await delay(25)
     }
+    console.info('CHECK wait-timeout ' + stage + ' ms=' + timeout)
     throw new Error('Condition unavailable')
   }
 
@@ -133,13 +152,14 @@ export async function apply(ctx, { profileName }) {
     const checked = []
     try {
       const result = await activate(agent, {
-        names: launches.map(item => item.name), launches, valid: () => true,
+        names: launches.map(item => item.name), launches, valid: () => true, eligible: () => true,
         recheck: async (targets = launches) => {
           checked.push(targets.map(item => item.name))
           return true
         },
       }, signal, value => { state = value })
-      assert.match(result, /degraded connected=3/)
+      assert.equal(result.phase, 'degraded')
+      assert.match(result.summary, /degraded connected=3/)
       // Bound the amount of work, independent of the machine's startup speed.
       assert.ok(checked.flat().length <= 3 * launches.length)
       for (const { name } of launches) assert.ok(checked.some(batch => batch.length === 1 && batch[0] === name))
@@ -147,7 +167,9 @@ export async function apply(ctx, { profileName }) {
       assert.notEqual(healthy, 'blocked')
       checked.length = 0
       await writeFile(join(root, 'I', 'recovered'), '')
-      assert.match(await state.retry(signal, 'probe0'), /ready connected=4/)
+      const retry = await state.retry(signal, 'probe0')
+      assert.equal(retry.phase, 'ready')
+      assert.match(retry.summary, /ready connected=4/)
       assert.ok(checked.length && checked.every(batch => batch.length === 1 && batch[0] === 'probe0'))
       assert.equal(await call({ agent }, 'mcp__probe1__ping'), healthy)
     } finally {
@@ -288,7 +310,7 @@ export async function apply(ctx, { profileName }) {
     assert.ok((await request(d)).includes(ping))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-D', 'high'])
     assert.match(await command(a, 'workspace'), /model=workspace/)
-    await request(c)
+    await request(c, ['common', 'shared'])
     assert.deepEqual(routes.at(-1), hostRoute)
     assert.deepEqual(ctx.agentDefaultModel.currentSelection(), hostDefault)
     step('workspace-mcp-npx-env')
@@ -425,7 +447,7 @@ export async function apply(ctx, { profileName }) {
       assert.match(await panel(f, 'retry', name), /No failed project MCP/)
     }
     assert.equal(await call(f, ping), 'blocked')
-    assert.match(await panel(f, 'retry', 'shared'), /degraded connected=2/)
+    assert.match(await timed('retry', () => panel(f, 'retry', 'shared'), f), /degraded connected=2/)
     assert.doesNotMatch(preview(f), /timeout/)
     assert.match(preview(f), /MCP failed: search/)
     assert.ok(tools(f, 'shared').includes('ping'))
@@ -448,21 +470,21 @@ export async function apply(ctx, { profileName }) {
     assert.equal(await call(f, extra), healthy)
     assert.equal(await call(f, ping), restored)
     step('explicit-reload')
-    assert.match(await command(f, 'workspace reload'), /ready connected=3/)
+    assert.match(await timed('reload', () => command(f, 'workspace reload'), f), /ready connected=3/)
     assert.notEqual(await call(f, extra), healthy)
     assert.notEqual(await call(f, ping), restored)
     assert.equal(await call(f, 'mcp__common__ping'), hostCommon)
     step('immediate-first-turn')
-    const eager = await create('B')
-    const early = await request(eager)
+    const eager = await timed('create-and-attach', () => create('B'))
+    const early = await request(eager, ['common'])
     assert.ok(early.includes('mcp__common__ping'))
-    assert.ok(!early.includes(ping))
+    assert.ok(!early.some(name => name.startsWith('mcp__shared__')))
     assert.deepEqual(routes.at(-1), hostRoute)
     await waitFor(() => preview(eager)?.includes('ready connected=0 disabled=1'))
     assert.ok(!(await request(eager)).includes(ping))
     step('immediate-automatic-model-and-tools')
     const automatic = await create('A')
-    const initial = await request(automatic)
+    const initial = await request(automatic, ['common'], ['common', 'extra', 'shared'])
     assert.ok(initial.includes(extra) && !initial.includes('mcp__shared__host_only'))
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-A', 'high'])
     step('explicit-model-and-resume')
@@ -562,11 +584,35 @@ export async function apply(ctx, { profileName }) {
     const firstA = await request(a2)
     assert.deepEqual(routes.at(-1), ['project-proof', 'model-A', 'high'])
     assert.ok(firstA.includes('mcp__extra__ping') && !firstA.includes('mcp__shared__host_only'))
-    const firstB = await request(b)
+    const firstB = await request(b, ['common'])
     assert.ok(firstB.includes('mcp__common__ping') && !firstB.some(name => name.startsWith('mcp__shared__')))
-    step('changed-patch')
+    step('disabled-instruction-provider')
+    let evaluated = 0
+    const remove = ctx.systemPrompt.section({
+      name: 'mcp:shared', order: ctx.systemPrompt.getSectionOrder('MCP_SERVERS'),
+      text: () => { evaluated++; return 'Synthetic provider' },
+    })
+    try {
+      await ctx.systemPrompt.assemble({ scope: b.agent })
+      assert.equal(evaluated, 0)
+      await ctx.systemPrompt.assemble({ scope: c.agent })
+      assert.equal(evaluated, 1)
+    } finally {
+      remove()
+    }
     const patch = join(root, 'B/.dsh/cordis.patch.yml')
     const original = await readFile(patch)
+    step('all-host-servers-disabled')
+    await writeFile(patch, JSON.stringify({ mcp: { shared: false, common: false } }))
+    const none = await create('B')
+    assert.deepEqual(await request(none, []), [])
+    assert.equal(await call(none, 'read_mcp_resource', { server: 'common', uri: 'proof://marker' }), 'blocked')
+    assert.ok(visible(c, ping) && visible(c, 'mcp__common__ping'))
+    await none.dispose()
+    handles.delete(none)
+    await writeFile(patch, original)
+    await waitFor(async () => (await command(b, 'workspace')).includes('disabled=1'))
+    step('changed-patch')
     // Truncating the live file can briefly restore defaults before the malformed patch is visible.
     const invalidPatch = patch + '.next'
     await writeFile(invalidPatch, '- id: mcp-manager\n  config: {}')

@@ -200,16 +200,17 @@ export async function readPatchFile(root: string) {
   try {
     const opened = await handle.stat()
     requireValid(opened.isFile() && opened.dev === before.dev && opened.ino === before.ino)
-    // Bound reads even if the file grows after the initial stat.
-    const bytes = Buffer.alloc(maxPatchBytes + 1)
+    // Read one byte past the observed size to detect growth without allocating 64 KiB per check.
+    const bytes = Buffer.alloc(before.size + 1)
     let length = 0
-    while (length <= maxPatchBytes) {
+    while (length < bytes.length) {
       const { bytesRead } = await handle.read(bytes, length, bytes.length - length)
       if (!bytesRead) break
       length += bytesRead
     }
     const after = await lstat(file)
-    requireValid(length === before.size && after.ino === before.ino && after.dev === before.dev &&
+    requireValid(length === before.size && after.isFile() && after.nlink === 1 && after.size === length &&
+      after.ino === before.ino && after.dev === before.dev &&
       after.ctimeMs === before.ctimeMs && await realpath(file) === file)
     const content = bytes.subarray(0, length)
     return {
@@ -226,10 +227,6 @@ export async function readSnapshot(root: string): Promise<PatchSnapshot> {
   const file = await readPatchFile(root)
   if (!file) return { servers: [], revision: 'missing', unchanged: () => false }
   return { ...parsePatch(file.source), ...file.identity }
-}
-
-export async function readPatch(root: string): Promise<ProjectServer[]> {
-  return (await readSnapshot(root)).servers
 }
 
 function missing(error: NodeJS.ErrnoException): undefined {

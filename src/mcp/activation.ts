@@ -1,7 +1,8 @@
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
-import { applyDefaultModel, matchesModel, type ModelStatus } from './model.js'
+import { applyDefaultModel, matchesModel, type ModelStatus } from '../model.js'
 import { isolateServers } from './isolation.js'
 import { createScopedClient, type ApprovedLaunch } from './scoped-client.js'
+import { failure, type OperationResult, type WorkspaceStatus } from '../workspace/result.js'
 
 export interface ServiceStatus {
   state: 'inherited' | 'disabled' | 'blocked' | 'fallback' | 'pending' | 'queued' | 'starting' | 'ready' | 'timeout' | 'failed' | 'disconnected'
@@ -10,10 +11,7 @@ export interface ServiceStatus {
   disableFailed?: boolean
 }
 
-export interface WorkspaceView {
-  phase: 'ready' | 'starting' | 'degraded' | 'blocked' | 'suspended' | 'paused' | 'pending'
-  summary: string
-  modelUnavailable?: boolean
+export interface WorkspaceView extends WorkspaceStatus {
   services: Array<ServiceStatus & { name: string, tools: string[] }>
 }
 
@@ -23,11 +21,12 @@ export interface ActiveWorkspace {
   modelSelected(): void
   checkInherited(check: () => boolean): boolean
   canRetry(): boolean
-  retry(signal: AbortSignal, target?: string): Promise<string>
+  retry(signal: AbortSignal, target?: string): Promise<OperationResult>
   stop(): Promise<void>
   suspend(): Promise<void>
   valid(): boolean
   restricted(): boolean
+  status(): WorkspaceStatus
   view(): WorkspaceView
   details(inherited?: Iterable<string>): string
 }
@@ -41,7 +40,7 @@ export interface Activation {
   valid(): boolean
   recheck(targets?: readonly ApprovedLaunch[]): Promise<boolean>
   previous?: ActiveWorkspace
-  eligible?(names: string[]): boolean
+  eligible(names: string[]): boolean
   changed?(): void
 }
 
@@ -65,7 +64,7 @@ export function formatServices(services: ReadonlyMap<string, ServiceStatus>, inh
 
 // Only the owner may release the mask. A failed connection must not expose its global namesake.
 export async function activate(agent: Agent, plan: Activation, signal: AbortSignal,
-  publish: (state: ActiveWorkspace) => void, reserved?: AbortSignal): Promise<string> {
+  publish: (state: ActiveWorkspace) => void, reserved?: AbortSignal): Promise<WorkspaceStatus> {
   async function mount(maintenance: AbortSignal) {
     const lifetime = new AbortController()
     const cancellation = AbortSignal.any([signal, maintenance, lifetime.signal])
@@ -81,7 +80,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
       await plan.previous.suspend()
       if (!await fresh()) throw new Error('Stale workspace plan')
     }
-    const eligible = () => plan.eligible?.(plan.names) ?? true
+    const eligible = () => plan.eligible(plan.names)
     if (!(plan.previous ? plan.previous.checkInherited(eligible) : eligible())) {
       throw new Error('Restricted tool namespace')
     }
@@ -109,6 +108,24 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
     let closing: Promise<void> | undefined
     let releasing: Promise<void> | undefined
     let starting = true
+
+    // Only the panel and the mention menu need the tool catalog.
+    function status(): WorkspaceStatus & { connected?: number } {
+      if (cleanupFailed) return { phase: 'suspended', summary: 'suspended. MCP cleanup unconfirmed.' }
+      if (policyBlocked) return { phase: 'blocked', summary: 'blocked. Restricted tool namespace. Use /workspace reload.' }
+      if (!valid()) return { phase: 'suspended', summary: 'suspended. Previous access is blocked.' }
+      const alerts = [...failures.values()].join('')
+      const connected = plan.launches.filter(item => mask?.ready(item.name)).length
+      const degraded = plan.issues?.length || modelStatus === 'unavailable' || connected < plan.launches.length
+      const phase = starting ? 'starting' : pending ? 'pending' : blockedOnly ? 'blocked' : degraded ? 'degraded' : 'ready'
+      const model = modelStatus === 'workspace' && plan.model && !matchesModel(agent, plan.model)
+        ? 'session' : modelStatus
+      const summary = starting ? 'starting' + alerts : phase + ' connected=' + connected + ' disabled=' + disabled +
+        (model ? ' model=' + model : '') + (pending ? '. Review in Workspace MCP' : '') +
+        alerts + (plan.issues?.length ? '. ' + plan.issues.join('. ') : '')
+      return { phase, summary, connected, modelUnavailable: model === 'unavailable' }
+    }
+
     const state: ActiveWorkspace = {
       names,
       get workspaceModel() { return modelStatus === 'workspace' ? plan.model : undefined },
@@ -118,19 +135,19 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
       checkInherited: mask?.checkInherited ?? (check => check()),
       canRetry: () => valid() && failures.size > 0 && !starting,
       async retry(request, target) {
-        const stale = 'Workspace changed. Use /workspace reload.'
+        const stale = failure('Workspace changed. Use /workspace reload.')
         if (!valid()) return stale
         const selected = plan.launches.filter(({ name }) => failures.has(name) && (!target || name === target))
-        if (!selected.length) return target ? 'No failed project MCP with that name.' : 'No failed project MCP servers.'
-        if (starting || agent.status !== 'idle') return 'Workspace busy. Retry when idle.'
+        if (!selected.length) return failure(target ? 'No failed project MCP with that name.' : 'No failed project MCP servers.')
+        if (starting || agent.status !== 'idle') return failure('Workspace busy. Retry when idle.')
         return agent.runMaintenance(async maintenance => {
           const attempt = AbortSignal.any([request, maintenance, lifetime.signal])
           if (!await fresh(attempt, selected)) return stale
           // Only release failed clients. Keep the mask and every healthy binding in place.
           await Promise.all(selected.map(({ name }) => clients.get(name)?.()))
           if (!await fresh(attempt, selected)) return stale
-          if (!state.checkInherited(() => plan.eligible?.(selected.map(item => item.name)) ?? true)) {
-            return 'Restricted tool namespace. Nothing started.'
+          if (!state.checkInherited(() => plan.eligible(selected.map(item => item.name)))) {
+            return failure('Restricted tool namespace. Nothing started.')
           }
           starting = true
           plan.changed?.()
@@ -141,7 +158,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
             starting = false
             plan.changed?.()
           }
-          return state.view().summary
+          return status()
         })
       },
       valid,
@@ -156,26 +173,18 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
       stop() {
         return releasing ??= state.suspend().then(() => mask?.dispose())
       },
+      status,
       view() {
-        if (cleanupFailed) return { phase: 'suspended', summary: 'suspended. MCP cleanup unconfirmed.', services: [] }
-        if (policyBlocked) return { phase: 'blocked', summary: 'blocked. Restricted tool namespace. Use /workspace reload.', services: [] }
-        if (!valid()) return { phase: 'suspended', summary: 'suspended. Previous access is blocked.', services: [] }
-        const alerts = [...failures.values()].join('')
-        const connected = plan.launches.filter(item => mask?.ready(item.name)).length
-        const degraded = plan.issues?.length || modelStatus === 'unavailable' || connected < plan.launches.length
-        const phase = starting ? 'starting' : pending ? 'pending' : blockedOnly ? 'blocked' : degraded ? 'degraded' : 'ready'
-        const model = modelStatus === 'workspace' && plan.model && !matchesModel(agent, plan.model)
-          ? 'session' : modelStatus
-        const summary = starting ? 'starting' + alerts : phase + ' connected=' + connected + ' disabled=' + disabled +
-          (model ? ' model=' + model : '') + (pending ? '. Review in Workspace MCP' : '') +
-          alerts + (plan.issues?.length ? '. ' + plan.issues.join('. ') : '')
-        const tools = mask?.toolNames()
+        const { connected, ...summary } = status()
+        if (connected === undefined) return { ...summary, services: [] }
+        // Pending approvals and disable-only plans have no local catalog to enumerate.
+        const tools = connected ? mask?.toolNames() : undefined
         const catalog = [...services].flatMap(([name, status]) => {
           if (status.state === 'inherited') return []
           const names = status.state === 'ready' ? tools?.get(name) : undefined
           return [{ name, ...status, tools: names ?? [] }]
         })
-        return { phase, summary, services: catalog, modelUnavailable: model === 'unavailable' }
+        return { ...summary, services: catalog }
       },
       details: inherited => valid() ? formatServices(services, inherited) : '',
     }
@@ -258,7 +267,7 @@ export async function activate(agent: Agent, plan: Activation, signal: AbortSign
       if (lifetime.signal.aborted) throw new Error('Access withdrawn')
       if (!await fresh()) throw new Error('Stale workspace plan')
       starting = false
-      return state.view().summary
+      return status()
     } catch (error) {
       await state.suspend()
       throw error
