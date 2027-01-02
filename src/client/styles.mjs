@@ -196,6 +196,25 @@ export const styles = `
     .dsh-workspace-mcp .name { font-size: 12px; }
     .dsh-workspace-mcp .name > :is(button, span) { padding-inline: 4px; }
   }
+  @container (width < 220px) {
+    .dsh-workspace-mcp .choices { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* The sidebar can still occupy the frame for a resize cycle. Reserve 80px
+     for the summary plus two 26px actions and their 4px gaps. */
+  @container (width < 140px) {
+    .dsh-workspace-mcp > .line { flex-wrap: wrap; overflow-x: clip; }
+    .dsh-workspace-mcp > .line > :is(.summary, .settings) {
+      box-sizing: border-box; flex: none; width: 26px; height: 26px;
+      justify-content: center; padding: 0; gap: 0; font-size: 0;
+    }
+    .dsh-workspace-mcp .settings .dot { position: relative; inset-inline-start: auto; }
+    .dsh-workspace-mcp .summary :is(.count, .icon-chevron) { display: none; }
+    .dsh-workspace-mcp > .line > button:focus-visible { outline-offset: -3px; }
+    .dsh-workspace-mcp .review { max-height: min(260px, 32vh); }
+  }
+  @container (width < 26px) {
+    .dsh-workspace-mcp > .panel { border-inline: 0; padding-inline: 0; }
+  }
   @media (hover: hover) {
     .dsh-workspace-mcp :is(button:enabled, summary):hover { background: var(--hover); }
     .dsh-workspace-mcp :is(.action, .summary):enabled:hover {
@@ -239,5 +258,81 @@ export const styles = `
   }
   @media (hover: hover) and (prefers-reduced-motion: no-preference) {
     .dsh-workspace-mcp .retry:enabled:hover svg { transform: rotate(40deg); }
+  }
+
+  /* Keep the default finish local to panels without a mounted activity skin. */
+  .dsh-workspace-mcp:where(:not(:has(> .line[data-skin]))) {
+    --alloy: light-dark(#dbc18d, #876b42);
+    --foil: light-dark(#bd8932, #e1b569);
+    --brass: light-dark(#795421, #f2cc8a);
+    --mist: light-dark(#f4f5f7, #37373a);
+    --warm: light-dark(#fff7e6, #463c2d);
+    --seam: light-dark(#e3e5e9, #48484c);
+    --gilt: linear-gradient(115deg, var(--seam) 15%, var(--seam) 47%, var(--alloy) 87%, var(--foil));
+
+    & > .line > .summary[aria-expanded=true] {
+      background: linear-gradient(105deg, var(--surface) 56%, light-dark(#fffbf3, #37332b));
+      box-shadow: 0 1px 3px light-dark(#75532614, #0003);
+    }
+    & .summary[aria-expanded=true] :is(.count, .icon-chevron) { color: var(--brass); }
+    & .summary[aria-expanded=true] .count {
+      background: light-dark(#fbefd4, #483e2c);
+      box-shadow: inset 0 0 0 1px light-dark(#e6c78d99, #97794c88);
+    }
+    & .panel {
+      border-color: transparent;
+      background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--gilt) border-box;
+      box-shadow: 0 3px 10px light-dark(#2229330a, #0002), 0 1px 2px light-dark(#47321408, #0001);
+    }
+    & .service + .service {
+      border-image: linear-gradient(90deg, transparent, var(--seam) 9% 88%, transparent) 1;
+    }
+    & .service-info > button[aria-expanded] {
+      background: var(--mist); border-radius: 99px;
+      box-shadow: inset 0 0 0 1px var(--seam); color: light-dark(#515761, #e0e1e4);
+    }
+    & .service-info > button[aria-expanded=true] {
+      background: var(--warm); color: var(--brass); box-shadow: inset 0 0 0 1px var(--alloy);
+    }
+    & .service-info > button[aria-expanded=true] svg { color: var(--brass); }
+    & .service:has(> .tools) {
+      background: linear-gradient(98deg, light-dark(#f7f8f9, #313134), transparent 74%);
+    }
+    & .tools { --branch: 11px; border-color: transparent; position: relative; }
+    @container (max-width: 380px) {
+      & .tools { --branch: 8px; }
+    }
+    & .tools button {
+      position: relative; color: color-mix(in srgb, var(--muted) 72%, var(--ink));
+    }
+    /* Follow wrapped tool names and terminate the last branch at its midpoint. */
+    & .tools button::before {
+      content: ''; pointer-events: none; position: absolute; inset-inline-start: calc(-1 * var(--branch)); top: 0;
+      width: calc(var(--branch) - 1px); height: 100%; box-sizing: border-box;
+      background: linear-gradient(var(--alloy), var(--alloy)) left center/100% 1px no-repeat;
+      border-inline-start: 1px solid var(--alloy);
+    }
+    & .tools button:last-child::before {
+      background: none; height: 50%; border-bottom: 1px solid var(--alloy); border-end-start-radius: 5px;
+    }
+    & .tools button::after { color: var(--brass); opacity: .65; font-family: ui-monospace, monospace; }
+    & .tools button:is(:hover, :focus-visible)::after { opacity: 1; color: var(--accent-ink); }
+
+    & .disable:not(:hover) { background: var(--mist); border-color: var(--seam); }
+    & .review summary::marker { color: var(--brass); }
+    & .review pre { background: var(--mist); box-shadow: inset 2px 0 var(--alloy); color: var(--ink); }
+    & .review .choices { border-image: linear-gradient(90deg, var(--seam) 55%, var(--alloy)) 1; }
+    & .review .choices .later:not(:hover) { color: var(--muted); box-shadow: none; }
+    & .review .choices .once:not(:hover) {
+      background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+      border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    }
+    @media (hover: hover) {
+      & > .line > .summary:enabled:hover,
+      & .service-info > button[aria-expanded]:enabled:hover {
+        background: var(--warm); color: var(--brass); box-shadow: inset 0 0 0 1px var(--foil);
+      }
+      & .tools button:enabled:hover { background: var(--hover); color: var(--accent-ink); }
+    }
   }
 `

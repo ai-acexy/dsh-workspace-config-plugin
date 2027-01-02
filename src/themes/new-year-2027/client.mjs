@@ -2,12 +2,15 @@ import { createFireworks } from './fireworks.mjs'
 import { copy, createWishPicker, face, fontString, styles, wishCard } from './greetings.mjs'
 import { clamp, pick, rand } from './motion.mjs'
 import { createScenes } from './parade.mjs'
+import { mountLetter } from './letter.mjs'
 
 // All strings and artwork are plugin-owned. Only the locale and measured bounds
 // come from the panel. SVG references are scoped to one conversation.
-/** @param {{ hero?: boolean, staticOnly?: boolean }} [options] */
+/** @param {{ hero?: boolean, staticOnly?: boolean, composer?: object }} [options] */
 export function mount(host, locale, artwork, options = {}) {
-  const { hero, staticOnly } = options
+  const { hero, staticOnly, composer } = options
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  if (composer) return { dispose: mountLetter(host, composer, reduced) }
   const scenes = createScenes()
   const line = host.parentElement
   let summary = line.firstElementChild
@@ -23,7 +26,6 @@ export function mount(host, locale, artwork, options = {}) {
   const hug = $('.hug'), gilt = $('.gilt'), backdrop = $('.backdrop')
   const pathArea = $('#area'), stage = $('.stage')
   const trigger=$('button.mark'), stamp=$('span.mark'), greeting=$('#greeting')
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
   const sprites={packet:$('#packet'),lamp:$('#lanterns'),wish:greeting}
   let clip = 'packet', elapsed = 0, playing = false
   let frame = 0, timer = 0, startAt = 0, lastPaint = 0
@@ -430,7 +432,9 @@ export function mount(host, locale, artwork, options = {}) {
   const oldMargin = line.style.marginTop
   const resize = new ResizeObserver(layout)
   const changes = new MutationObserver(layout)
+  let releaseLetter
   function dispose() {
+    releaseLetter?.()
     resize.disconnect()
     changes.disconnect()
     document.removeEventListener('visibilitychange', reset)
@@ -461,6 +465,7 @@ export function mount(host, locale, artwork, options = {}) {
     reduced.addEventListener('change', layout)
     document.addEventListener('visibilitychange', reset)
     layout()
+    releaseLetter = mountLetter(host)
     return { dispose, begin }
   } catch (error) {
     dispose()

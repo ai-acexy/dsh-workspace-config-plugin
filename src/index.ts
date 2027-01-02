@@ -95,7 +95,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     const phase = paused ? 'paused' : view?.phase ?? (entry.task ? 'starting' : 'blocked')
     return {
       workspaceId: owner?.id,
-      theme: owner ? themes?.panel() : undefined,
+      // The native composer follows the profile even when there are no workspace controls.
+      theme: themes?.panel(),
       paused,
       summary: status + detail + (entry.saveError ? '. ' + entry.saveError : ''),
       phase,

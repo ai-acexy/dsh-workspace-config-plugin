@@ -4,6 +4,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { ThemeSchedule, campaigns, parseThemeCommand, schedule } from '../dist/themes/index.js'
 import { clientThemes } from '../src/themes/lifecycle.mjs'
+import { decorateInput } from '../src/themes/new-year-2027/letter.mjs'
 import { createScenes } from '../src/themes/new-year-2027/parade.mjs'
 import { createWishPicker } from '../src/themes/new-year-2027/greetings.mjs'
 import { renderer } from '../src/themes/build.mjs'
@@ -15,6 +16,78 @@ test('theme command keeps the public spelling and the original disable alias', (
   for (const input of ['them', 'theme enable', 'them enabled', 'them disable more']) {
     assert.equal(parseThemeCommand(input), undefined)
   }
+})
+
+test('the spring letter ignores a different session, missing editor or unavailable input store', () => {
+  const card = { getAttribute: () => 'a', querySelector: () => null }
+  const host = { closest: () => card }
+  const state = () => assert.fail('Do not access an unrelated composer')
+  assert.equal(decorateInput({ host, session: 'b', state }), undefined)
+  assert.equal(decorateInput({ host, session: 'a', state }), undefined)
+  card.querySelector = () => ({})
+  assert.equal(decorateInput({ host, session: 'a', state: () => undefined }), undefined)
+})
+
+test('the spring letter tracks the native input without editing it and releases all effects', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const reduced = new EventTarget()
+  const doc = new EventTarget()
+  const attrs = new Set()
+  const card = { clientWidth: 712, getAttribute: () => 'a', querySelector: () => ({}) }
+  const host = {
+    ownerDocument: doc, closest: () => card,
+    setAttribute: name => attrs.add(name), removeAttribute: name => attrs.delete(name),
+    toggleAttribute: (name, on) => on ? attrs.add(name) : attrs.delete(name),
+  }
+  let notify, resize
+  doc.defaultView = { ResizeObserver: class {
+    constructor(callback) { resize = callback }
+    observe(target) { assert.equal(target, card) }
+    disconnect() { resize = undefined }
+  } }
+  let snapshot = { phase: 'plain', draft: '', attachmentIds: [] }
+  const state = {
+    getSnapshot: () => snapshot,
+    subscribe(callback) { notify = callback; return () => { notify = undefined } },
+  }
+  const change = patch => { snapshot = Object.freeze({ ...snapshot, ...patch }); notify() }
+  const dispose = decorateInput({ host, session: 'a', state: () => state }, reduced)
+  assert.deepEqual(attrs, new Set(['data-spring-letter', 'data-spring-pattern']))
+  card.clientWidth = 370
+  resize()
+  assert.ok(!attrs.has('data-spring-pattern'))
+  card.clientWidth = 371
+  resize()
+  assert.ok(attrs.has('data-spring-pattern'))
+  change({ attachmentIds: ['example'] })
+  assert.ok(!attrs.has('data-spring-pattern'))
+  change({ attachmentIds: [], draft: 'hello' })
+  assert.ok(!attrs.has('data-spring-pattern'))
+  change({ phase: 'submitting' })
+  assert.ok(!attrs.has('data-spring-delivery'))
+  change({ phase: 'sending' })
+  t.mock.timers.tick(400)
+  notify()
+  assert.ok(attrs.has('data-spring-delivery'))
+  t.mock.timers.tick(160)
+  assert.ok(!attrs.has('data-spring-delivery'))
+  change({ phase: 'plain' })
+  change({ phase: 'sending' })
+  reduced.matches = true
+  reduced.dispatchEvent(new Event('change'))
+  assert.ok(!attrs.has('data-spring-delivery'))
+  change({ phase: 'plain' })
+  change({ phase: 'sending' })
+  assert.ok(!attrs.has('data-spring-delivery'))
+  reduced.matches = false
+  change({ phase: 'plain' })
+  change({ phase: 'sending' })
+  assert.ok(attrs.has('data-spring-delivery'))
+  dispose()
+  assert.equal(attrs.size, 0)
+  assert.equal(notify, undefined)
+  assert.equal(resize, undefined)
+  assert.equal(snapshot.draft, 'hello')
 })
 
 test('the offline reviewer receives a standalone renderer for registered campaigns only', async () => {

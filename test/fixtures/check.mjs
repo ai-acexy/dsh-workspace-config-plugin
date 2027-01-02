@@ -265,11 +265,13 @@ export async function apply(ctx, { profileName }) {
     const hint = () => ctx.commands.list(a.agent).find(item => item.name === 'workspace').input.hint
     if (snapshot(a).theme) {
       const active = snapshot(a).theme
+      assert.deepEqual(snapshot(c).theme, active)
       assert.equal(hint(), '[reload | them disable]')
       assert.equal(await command(a, 'workspace them disable'), 'Workspace theme disabled.')
       assert.equal(hint(), '[reload | them enable]')
       assert.equal(snapshot(a).theme, undefined)
       assert.equal(snapshot(a2).theme, undefined)
+      assert.equal(snapshot(c).theme, undefined)
       assert.equal(snapshot(a).paused, false)
       assert.equal(await command(a, 'workspace them enable'), 'Workspace theme enabled.')
       assert.deepEqual(snapshot(a).theme, active)
@@ -289,6 +291,7 @@ export async function apply(ctx, { profileName }) {
     assert.ok(snapshot(a).workspaceId)
     assert.ok(snapshot(d).workspaceId)
     assert.equal(snapshot(c).workspaceId, undefined)
+    assert.deepEqual(snapshot(c).theme, snapshot(a).theme)
     assert.match(await ctx.get('workspaceConfig').operate(a.agent, snapshot(b).workspaceId, 'disable', signal), /unavailable/)
     assert.deepEqual(tools(a, 'shared').sort(), ['disconnect', 'ping'])
     assert.deepEqual(tools(a, 'extra').sort(), ['disconnect', 'ping'])

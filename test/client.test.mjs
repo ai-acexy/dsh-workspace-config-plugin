@@ -69,8 +69,9 @@ function setup() {
       states.push({ workspaceSession: 'A', workspaceId: 'project', services: [], ...data }, ...panelState)
       return notice({ workspaceSession: 'A', t: ctx.locale.bind() })
     },
-    frame(hero) {
+    frame(hero, overlay) {
       match = slots.get('conversation.hero.frame')({ hero }).props.value
+      match.overlay = overlay
       match.confirm = session => { match.confirmed = session }
     },
     mark(session) {
@@ -185,6 +186,26 @@ test('the review lists exact arguments, shows all three choices and collapses af
     }
     for (const value of ['example-mcp', 'a b', 'EXAMPLE_MODE', review.root]) assert.ok(text.includes(value))
     assert.ok(!panel('pending', services, { ...review, deferred: true }).body)
+  }
+})
+
+test('an active letter needs a matching composer but no workspace controls', () => {
+  const h = setup()
+  const theme = { id: 'new-year-2027', endsAt: Date.now() + 1000 }
+  const defaults = { workspaceId: undefined, theme }
+  const overlay = { session: 'A' }
+  for (const hero of [true, false]) {
+    h.frame(hero, overlay)
+    if (hero) h.mark('A')
+    const [warning, letter, controls] = h.renderNotice(defaults).children
+    assert.ok(!warning && !controls)
+    assert.equal(letter.props.composer, overlay)
+    assert.equal(letter.props.theme, theme)
+    assert.ok(!h.renderNotice({ ...defaults, theme: undefined }).children.some(Boolean))
+    assert.ok(!h.renderNotice({ ...defaults, theme: { id: 'unknown' } }).children.some(Boolean))
+    h.frame(hero, { session: 'B' })
+    if (hero) h.mark('A')
+    assert.ok(!h.renderNotice(defaults).children.some(Boolean))
   }
 })
 

@@ -14,10 +14,11 @@ export function registerPanel(ctx, React, namespace, themes) {
   ctx.remote.$on('commands/change', refresh)
   ctx.effect(() => ctx.connection.generation.subscribe(refresh))
 
-  function Decoration({ theme, locale, hero }) {
+  function Decoration({ theme, locale, hero, composer }) {
     const ref = React.useRef(null)
-    React.useLayoutEffect(() => themes.mount(ref.current, theme, locale, hero),
-      [theme.id, theme.endsAt, locale, hero])
+    React.useLayoutEffect(() => themes.mount(composer?.host ?? ref.current, theme, locale, hero, composer),
+      [theme.id, theme.endsAt, locale, hero, composer])
+    if (composer) return null
     return h('span', { ref, 'data-workspace-theme': theme.id,
       style: { position: 'absolute', pointerEvents: 'none' } })
   }
@@ -189,8 +190,27 @@ export function registerPanel(ctx, React, namespace, themes) {
   const WorkspaceMatch = React.createContext(null)
   function WorkspaceFrame({ hero, children }) {
     const [confirmed, confirm] = React.useState()
-    const value = React.useMemo(() => ({ hero, confirmed, confirm }), [hero, confirmed])
+    const [overlay, setOverlay] = React.useState()
+    const value = React.useMemo(() => ({ hero, confirmed, confirm, overlay, setOverlay }), [hero, confirmed, overlay])
     return h(WorkspaceMatch.Provider, { value }, children)
+  }
+  // The same session can appear in multiple frames. Pair the dock only with its own input.
+  function InputOverlay({ workspaceSession }) {
+    const ref = React.useRef(null)
+    const setOverlay = React.useContext(WorkspaceMatch)?.setOverlay
+    React.useLayoutEffect(() => {
+      if (!setOverlay || !ref.current) return
+      const overlay = {
+        session: workspaceSession, host: ref.current,
+        state() {
+          const binding = ctx.sessions.binding(workspaceSession)
+          return binding && ctx.conversation.input.for(binding.ctx).state
+        },
+      }
+      setOverlay(overlay)
+      return () => setOverlay(current => current === overlay ? undefined : current)
+    }, [setOverlay, workspaceSession])
+    return h('span', { ref, hidden: true })
   }
   function WorkspaceMark({ workspaceSession }) {
     const confirm = React.useContext(WorkspaceMatch)?.confirm
@@ -254,9 +274,12 @@ export function registerPanel(ctx, React, namespace, themes) {
     if (notice.saveFailed) warnings.push(t('saveFailed'))
     if (notice.modelUnavailable) warnings.push(t('modelUnavailable'))
     if (unmasked.length) warnings.push(t('disableFailed', { names: unmasked.join(', ') }))
+    const composer = match?.overlay
     return h(React.Fragment, { key: workspaceSession },
       warnings.length > 0 && h('div', { role: 'status', style: { ...dock, fontSize: 13 } },
         warnings.map(text => h('div', { key: text }, text))),
+      composer?.session === workspaceSession && notice.theme && themes.has(notice.theme.id) &&
+        h(Decoration, { theme: notice.theme, locale: ctx.locale.getLocale().active, composer }),
       notice.workspaceId && h(ServiceList, { key: notice.workspaceId, ...notice, hero: match?.hero, t }))
   }
 
@@ -271,4 +294,8 @@ export function registerPanel(ctx, React, namespace, themes) {
     name: 'conversation.input.dock', id: namespace, order: 15, locale: namespace,
     inject: sessionId => ({ workspaceSession: sessionId }),
   }, ServiceNotice))
+  ctx.slots.inject('conversation.input.overlay', () => ctx.slots.register({
+    name: 'conversation.input.overlay', id: namespace,
+    inject: sessionId => ({ workspaceSession: sessionId }),
+  }, InputOverlay))
 }

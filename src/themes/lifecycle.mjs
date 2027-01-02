@@ -5,7 +5,7 @@ export function clientThemes(renderers) {
     has(id) {
       return Object.hasOwn(renderers, id)
     },
-    mount(host, theme, locale, hero) {
+    mount(host, theme, locale, hero, composer) {
       const doc = host.ownerDocument
       const page = doc.defaultView
       let view, timer
@@ -36,7 +36,7 @@ export function clientThemes(renderers) {
 
       if (!this.has(theme.id) || !(theme.endsAt > Date.now())) return
       try {
-        view = renderers[theme.id](host, locale, { hero })
+        view = renderers[theme.id](host, locale, { hero, composer })
         doc.addEventListener('visibilitychange', check)
         page.addEventListener('focus', check)
         check()
